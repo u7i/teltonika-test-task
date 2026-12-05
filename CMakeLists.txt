@@ -11,13 +11,9 @@ add_executable(teltonika_test_task
         include/utils/log_file_sink.h
         include/utils/log_macro.h
 
-        include/measurements/measurement.h
-
+        include/devices/device_alert_monitor.h
         include/devices/device_storage.h
         include/devices/device.h
-
-        include/alerts/alert.h
-        include/alerts/alert_monitor.h
 
         include/mqtt/mqtt_message_parser.h
         include/mqtt/mqtt_device_client.h

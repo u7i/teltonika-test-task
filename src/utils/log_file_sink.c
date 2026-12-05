@@ -36,7 +36,7 @@ void lfs_destroy(log_file_sink_handle_t* self) {
     *self = nullptr;
 }
 
-log_sink_t lfs_get_sink() {
+log_sink_t lfs_sink() {
     return p_log_sink;
 }
 

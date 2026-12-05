@@ -19,4 +19,4 @@ int lfs_create(const char* filename, log_file_sink_handle_t* handle);
 void lfs_destroy(log_file_sink_handle_t* self);
 
 /** Returns the underlying sink. */
-log_sink_t lfs_get_sink();
+log_sink_t lfs_sink();
