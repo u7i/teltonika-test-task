@@ -1,14 +1,16 @@
 // Created by Anton. Part of the Teltonika-Test-Task project
 #include "private/utils/log_file_sink.h"
 
-#include "utils/log_macro.h"
+#include "utils/macro.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
 
 int lfs_create(const char* filename, log_file_sink_handle_t* handle) {
-    log_file_sink_handle_t self = calloc(sizeof(struct log_file_sink_t), 1);
+    CHECK(handle, EINVAL, "The given handle is null");
+
+    log_file_sink_handle_t self = calloc(1, sizeof(struct log_file_sink_t));
     CHECK(self, ENOMEM, "Failed to allocate the handle for file '%s'", filename);
 
     self->fd = fopen(filename, "w");
@@ -26,7 +28,7 @@ free:
 }
 
 void lfs_destroy(log_file_sink_handle_t* self) {
-    if (!self) {
+    if (!self || !*self) {
         return;
     }
 
