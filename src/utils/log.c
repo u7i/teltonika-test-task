@@ -25,14 +25,7 @@ void loge(const char* tag, const char* fmt, ...) {
     va_end(args);
 }
 
-void log_set_user_sink(const log_sink_t sink, void* arg) {
-    pthread_mutex_lock(&p_user_sink_lock);
-    p_user_sink = sink;
-    p_user_sink_arg = arg;
-    pthread_mutex_unlock(&p_user_sink_lock);
-}
-
-void p_log_message(const char* level, const char* tag, const char* fmt, va_list args) {
+static void p_log_message(const char* level, const char* tag, const char* fmt, va_list args) {
     char buf[1024];
     vsnprintf(buf, sizeof(buf), fmt, args);
 
@@ -40,13 +33,9 @@ void p_log_message(const char* level, const char* tag, const char* fmt, va_list 
     clock_gettime(CLOCK_REALTIME, &ts);
 
     p_console_sink(level, ts, tag, buf);
-
-    if (p_user_sink) {
-        p_user_sink(level, ts, tag, buf, p_user_sink_arg);
-    }
 }
 
-void p_console_sink(const char *level, const struct timespec time, const char *tag, const char *text) {
+static void p_console_sink(const char *level, const struct timespec time, const char *tag, const char *text) {
     // Format time down to seconds
     struct tm tm = {0};
     localtime_r(&time.tv_sec, &tm);
