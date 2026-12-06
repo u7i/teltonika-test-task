@@ -13,13 +13,13 @@ typedef struct {
 typedef struct device_alert_monitor_t* device_alert_monitor_handle_t;
 
 /** Creates a new alert monitor with the given config. */
-int dam_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle);
+int device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle);
 
 /** Destroys the previously created alert monitor. */
-void dam_destroy(device_alert_monitor_handle_t* self);
+void device_am_destroy(device_alert_monitor_handle_t* self);
 
 /** Records the given measurement for further analysis. */
-int dam_register_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement);
+int device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement);
 
 /** Retrieve the stored alert. */
-bool dam_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert);
+bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert);

@@ -7,9 +7,9 @@
 #include <errno.h>
 #include <stdint.h>
 
-int dam_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
+int device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
     CHECK(cfg, EINVAL, "The given config is null");
-    CHECK(handle, EINVAL, "The given handle is null");
+    CHECK(handle, EINVAL, "The output handle is null");
 
     device_alert_monitor_handle_t self = calloc(1, sizeof(struct device_alert_monitor_t));
     CHECK(self, ENOMEM, "Failed to allocate the handle for device alert monitor");
@@ -21,18 +21,18 @@ int dam_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_ha
     return 0;
 }
 
-void dam_destroy(device_alert_monitor_handle_t* self) {
+void device_am_destroy(device_alert_monitor_handle_t* self) {
     if (!self || !*self) {
         return;
     }
 
-    for (device_alert_t a = {0}; dam_poll_alert(*self, &a);) {}
+    for (device_alert_t a = {0}; device_am_poll_alert(*self, &a);) {}
     free(*self);
 
     *self = nullptr;
 }
 
-int dam_register_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
+int device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
     CHECK(measurement, EINVAL, "The given measurement is null");
 
     // For such a toy scenario the complex alert storage is an overkill. But in the real system the
@@ -82,11 +82,11 @@ int dam_register_measurement(device_alert_monitor_handle_t self, const device_me
 
 free:
     // Try to leave no garbage in case of failure
-    for (device_alert_t a = {0}; alerts_written && dam_poll_alert(self, &a); --alerts_written) {}
+    for (device_alert_t a = {0}; alerts_written && device_am_poll_alert(self, &a); --alerts_written) {}
     return ENOMEM;
 }
 
-bool dam_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {
+bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {
     CHECK_WARN(alert, false, "The given alert is null");
 
     if (!self->alerts) {
