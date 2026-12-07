@@ -4,17 +4,19 @@
 #include "utils/macro.h"
 #include <cjson/cJSON.h>
 #include <errno.h>
+#include <string.h>
 
 #define LOG_TAG "mqtt-message-codec"
 
-int mqtt_mc_deserialize_measurement(const char* message, device_measurement_t* measurement) {
+error_t mqtt_mc_deserialize_measurement(const char* src, const uint32_t len, device_measurement_t* measurement) {
     CHECK(measurement, EINVAL, "The output measurement is null");
 
-    cJSON* json = cJSON_Parse(message);
+    cJSON* json = cJSON_ParseWithLength(src, len);
+
     if (!json) {
         const char* err = cJSON_GetErrorPtr();
         LOGE("Failed to parse measurement due to '%s'", err ? err : "no error provided");
-        return EINVAL;
+        return TEL_INVAL;
     }
 
     // Load the object fields
@@ -25,18 +27,22 @@ int mqtt_mc_deserialize_measurement(const char* message, device_measurement_t* m
     const cJSON* timestamp = cJSON_GetObjectItemCaseSensitive(json, "timestamp");
 
     // Validate the fields
-    CHECK_GOTO(!cJSON_IsString(device_id) || !device_id->valuestring, free, "The 'device_id' field is invalid");
-    CHECK_GOTO(!cJSON_IsNumber(temperature) || !temperature->valuedouble, free, "The 'temperature' field is invalid");
-    CHECK_GOTO(!cJSON_IsNumber(humidity) || !humidity->valuedouble, free, "The 'humidity' field is invalid");
-    CHECK_GOTO(!cJSON_IsNumber(battery) || !battery->valuedouble, free, "The 'battery' field is invalid");
-    CHECK_GOTO(!cJSON_IsNumber(timestamp) || !timestamp->valueint, free, "The 'timestamp' field is invalid");
+    CHECK_GOTO(cJSON_IsString(device_id) || !device_id->valuestring, free, "The 'device_id' field is invalid");
+    CHECK_GOTO(cJSON_IsNumber(temperature), free, "The 'temperature' field is invalid");
+    CHECK_GOTO(cJSON_IsNumber(humidity), free, "The 'humidity' field is invalid");
+    CHECK_GOTO(cJSON_IsNumber(battery), free, "The 'battery' field is invalid");
+    CHECK_GOTO(cJSON_IsNumber(timestamp), free, "The 'timestamp' field is invalid");
 
-    CHECK_GOTO(humidity->valuedouble < 0.0 || humidity->valuedouble > 100.0, free, "The 'humidity' field is invalid");
-    CHECK_GOTO(battery->valuedouble < 0.0 || battery->valuedouble > 100.0, free, "The 'battery' field is invalid");
-    CHECK_GOTO(timestamp->valueint < 0, free, "The 'timestamp' field is invalid");
+    CHECK_GOTO(humidity->valuedouble >= 0.0 && humidity->valuedouble <= 100.0, free, "The 'humidity' field is invalid");
+    CHECK_GOTO(battery->valuedouble >= 0.0 && battery->valuedouble <= 100.0, free, "The 'battery' field is invalid");
+    CHECK_GOTO(timestamp->valueint >= 0, free, "The 'timestamp' field is invalid");
+
+    // Take the ownership of the device-id
+    char* device_id_copy = strdup(device_id->valuestring);
+    CHECK_GOTO(device_id_copy, free, "Failed to copy the 'device_id' field value");
 
     *measurement = (device_measurement_t){
-        .device_id = device_id->valuestring,
+        .device_id = device_id_copy,
         .temperature = (float)device_id->valuedouble,
         .humidity = (float)temperature->valuedouble,
         .battery_level = (float)battery->valuedouble,
@@ -44,18 +50,18 @@ int mqtt_mc_deserialize_measurement(const char* message, device_measurement_t* m
     };
 
     cJSON_Delete(json);
-    return 0;
+    return TEL_OK;
 
 free:
     cJSON_Delete(json);
-    return EINVAL;
+    return TEL_INVAL;
 }
 
-int mqtt_mc_serialize_alert(const device_alert_t* alert, char** out) {
-    CHECK(out, EINVAL, "The output string is null");
+error_t mqtt_mc_serialize_alert(const device_alert_t* alert, char** out, uint32_t* len) {
+    CHECK(out, TEL_INVAL, "The output string is null");
 
     cJSON* root = cJSON_CreateObject();
-    CHECK(root, ENOMEM, "Failed to allocate JSON object");
+    CHECK(root, TEL_NOMEM, "Failed to allocate JSON object");
 
     CHECK_GOTO(
         cJSON_AddStringToObject(root, "device_id", alert->device_id),
@@ -80,10 +86,12 @@ int mqtt_mc_serialize_alert(const device_alert_t* alert, char** out) {
     *out = cJSON_PrintUnformatted(root);
     CHECK_GOTO(out, free, "Failed to format JSON");
 
+    *len = strlen(*out);
+
     cJSON_Delete(root);
     return 0;
 
 free:
     cJSON_Delete(root);
-    return ENOMEM;
+    return TEL_NOMEM;
 }
