@@ -11,6 +11,6 @@ struct device_alert_monitor_t {
 };
 
 struct p_device_alert_record_t {
-    device_alert_t alert;
+    device_alert_t value;
     struct p_device_alert_record_t* next;
 };

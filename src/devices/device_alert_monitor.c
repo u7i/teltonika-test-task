@@ -7,12 +7,12 @@
 #include <errno.h>
 #include <stdint.h>
 
-int device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
-    CHECK(cfg, EINVAL, "The given config is null");
-    CHECK(handle, EINVAL, "The output handle is null");
+error_t device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
+    CHECK(cfg, TEL_INVAL, "The given config is null");
+    CHECK(handle, TEL_INVAL, "The output handle is null");
 
     device_alert_monitor_handle_t self = calloc(1, sizeof(struct device_alert_monitor_t));
-    CHECK(self, ENOMEM, "Failed to allocate the handle for device alert monitor");
+    CHECK(self, TEL_NOMEM, "Failed to allocate the handle for device alert monitor");
 
     self->alerts = nullptr;
     self->cfg = *cfg;
@@ -26,14 +26,17 @@ void device_am_destroy(device_alert_monitor_handle_t* self) {
         return;
     }
 
-    for (device_alert_t a = {0}; device_am_poll_alert(*self, &a);) {}
-    free(*self);
+    for (device_alert_t a = {0}; device_am_poll_alert(*self, &a);) {
+        free(a.device_id);
+        free(a.type);
+    }
 
+    free(*self);
     *self = nullptr;
 }
 
-int device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
-    CHECK(measurement, EINVAL, "The given measurement is null");
+error_t device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
+    CHECK(measurement, TEL_INVAL, "The given measurement is null");
 
     // For such a toy scenario the complex alert storage is an overkill. But in the real system the
     // alert handling logic is expected to be much more complex.
@@ -74,7 +77,7 @@ int device_am_add_measurement(device_alert_monitor_handle_t self, const device_m
         struct p_device_alert_record_t* root = calloc(1, sizeof(struct p_device_alert_record_t));
         CHECK_GOTO(root, free, "Failed to add an alert");
 
-        *root = (struct p_device_alert_record_t) { .next = self->alerts, .alert = alerts[alerts_written] };
+        *root = (struct p_device_alert_record_t) { .next = self->alerts, .value = alerts[alerts_written] };
         self->alerts = root;
     }
 
@@ -83,7 +86,7 @@ int device_am_add_measurement(device_alert_monitor_handle_t self, const device_m
 free:
     // Try to leave no garbage in case of failure
     for (device_alert_t a = {0}; alerts_written && device_am_poll_alert(self, &a); --alerts_written) {}
-    return ENOMEM;
+    return TEL_NOMEM;
 }
 
 bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {
@@ -94,7 +97,7 @@ bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* al
     }
 
     struct p_device_alert_record_t* root = self->alerts;
-    *alert = root->alert;
+    *alert = root->value;
 
     self->alerts = root->next;
     free(root);
