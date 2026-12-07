@@ -9,6 +9,13 @@
         return (Err);                  \
     }
 
+#define CHECK_VOID(Expr, Message, ...) \
+    if (!(Expr)) {                     \
+        LOGE(Message, ##__VA_ARGS__);  \
+        return;                        \
+    }
+
+
 #define CHECK_WARN(Expr, Err, Message, ...) \
     if (!(Expr)) {                          \
         LOGW(Message, ##__VA_ARGS__);       \
@@ -19,4 +26,11 @@
     if (!(Expr)) {                          \
         LOGE(Message, ##__VA_ARGS__);       \
         goto Lbl;                           \
+    }
+
+#define CHECK_GOTO_FULL(Expr, Lbl, Err, Message, ...) \
+    if (!(Expr)) {                                    \
+        LOGE(Message, ##__VA_ARGS__);                 \
+        error = (Err);                                \
+        goto Lbl;                                     \
     }
