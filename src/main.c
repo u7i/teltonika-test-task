@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <getopt.h>
+#include <string.h>
 
 #include "mqtt/mqtt_device_client.h"
 
@@ -13,6 +15,7 @@
 #include "utils/time.h"
 #include "utils/log.h"
 #include "utils/atomic.h"
+#include "utils/macro.h"
 
 #define LOG_TAG "main"
 
@@ -21,6 +24,7 @@ struct config_t {
     uint16_t port;
 
     char* session_dump_file;
+    sec_i32_t device_stats_printing_interval;
 
     pct_f_t min_battery;
     pct_f_t max_humidity;
@@ -46,22 +50,123 @@ static error_t install_sigint_handler() {
 }
 
 
-int main() {
+static error_t populate_config(struct config_t* dst, char opt) {
+    if (opt == 'H') {
+        char* host = strdup(optarg);
+        CHECK(host, TEL_NOMEM, "Failed to copy the host address");
+
+        free(dst->host);
+        dst->host = host;
+    }
+
+    if (opt == 'p') {
+        char *end;
+        const long val = strtol(optarg, &end, 10);
+
+        CHECK(*end == '\0' && val >= 1 && val <= 65535, TEL_INVAL, "Invalid port %s", optarg);
+        dst->port = (int)val;
+    }
+
+    if (opt == 'd') {
+        char* dump_filename = strdup(optarg);
+        CHECK(dump_filename, TEL_NOMEM, "Failed to copy the session dump filename");
+
+        free(dst->session_dump_file);
+        dst->session_dump_file = dump_filename;
+    }
+
+    if (opt == 'b') {
+        char *end;
+        const float val = strtof(optarg, &end);
+
+        CHECK(*end == '\0' && val >= 0.0f && val <= 100.0f, TEL_INVAL, "Invalid min. battery charge %s", optarg);
+        dst->min_battery = val;
+    }
+
+    if (opt == 't') {
+        char *end;
+        const float val = strtof(optarg, &end);
+
+        CHECK(*end == '\0', TEL_INVAL, "Invalid max. temperature %s", optarg);
+        dst->max_temperature = val;
+    }
+
+    if (opt == 'u') {
+        char *end;
+        const float val = strtof(optarg, &end);
+
+        CHECK(*end == '\0' && val >= 0.0f && val <= 100.0f, TEL_INVAL, "Invalid max. humidity charge %s", optarg);
+        dst->max_humidity = val;
+    }
+
+    return TEL_OK;
+}
+
+static void print_usage(const bool use_stdout, const char* prog) {
+    const char* tpl = "Usage: %s [-H host] [-p port] [-d file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]\n";
+
+    if (use_stdout) {
+        LOGI(tpl, prog);
+    } else {
+        LOGE(tpl, prog);
+    }
+}
+
+
+int main(int argc, char* argv[]) {
     if (install_sigint_handler()) {
         LOGW("Failed to install sigint handler");
     }
 
     struct config_t config = {
-        .host = "localhost",
+        .host = strdup("localhost"),
         .port = 1883,
         .session_dump_file = nullptr,
+        .device_stats_printing_interval = 60,
         .min_battery = 20.f,
         .max_temperature = 30.f,
         .max_humidity = 80.f
     };
 
-    // TODO: How to parse CLI arguments (??)
+    CHECK(config.host, EXIT_FAILURE, "Failed to allocate the default host address");
 
+    static const struct option opts[] = {
+        {.name = "host", .has_arg = required_argument, .flag = nullptr, .val = 'H'},
+        {.name = "port", .has_arg = required_argument, .flag = nullptr, .val = 'p'},
+        {.name = "session-dump-file", .has_arg = required_argument, .flag = nullptr, .val = 'd'},
+        {.name = "min-battery", .has_arg = required_argument, .flag = nullptr, .val = 'b'},
+        {.name = "max-temperature", .has_arg = required_argument, .flag = nullptr, .val = 't'},
+        {.name = "max-humidity", .has_arg = required_argument, .flag = nullptr, .val = 'u'},
+        {.name = "help", .has_arg = no_argument, .flag = nullptr, .val = 'h'},
+        {}
+    };
+
+    for (int opt; (opt = getopt_long(argc, argv, "H:p:d:b:t:u:h", opts, nullptr)) != -1; ) {
+        if (opt == 'h') {
+            print_usage(true, argv[0]);
+            continue;
+        }
+
+        if (opt == '?') {
+            print_usage(false, argv[0]);
+            goto fail;
+        }
+
+        switch (populate_config(&config, (char)opt)) {
+            case TEL_OK:
+                break;
+
+            case TEL_INVAL:
+                print_usage(false, argv[0]);
+                goto fail;
+
+            default:
+                LOGE("Failed to parse the option '%s'", opt);
+                goto fail;
+        }
+    }
+
+    // Load the application
     const mqtt_device_client_config_t client_cfg = {
         .id = "app",
         .reconnection_cooldown = 3,
@@ -86,30 +191,17 @@ int main() {
     device_storage_handle_t devices = nullptr;
     mqtt_device_client_handle_t client = nullptr;
 
-    if (config.session_dump_file && device_sd_create(config.session_dump_file, &dumper)) {
-        LOGE("Failed to create the device session dumper");
-        return EXIT_FAILURE;
-    }
+    CHECK_GOTO(
+        !config.session_dump_file || !device_sd_create(config.session_dump_file, &dumper),
+        fail, "Failed to create the device session dumper"
+    );
 
-    if (device_am_create(&am_cfg, &monitor)) {
-        LOGE("Failed to create the device alert monitor");
-        return EXIT_FAILURE;
-    }
+    CHECK_GOTO(!device_am_create(&am_cfg, &monitor), fail, "Failed to create the device alert monitor");
+    CHECK_GOTO(!device_storage_create(&devices), fail, "Failed to create the device storage");
+    CHECK_GOTO(!mqtt_dc_create(&client_cfg, true, &client), fail, "Failed to create the client");
+    CHECK_GOTO(!mqtt_dc_start(client, &broker), fail, "Failed to start the client");
 
-    if (device_storage_create(&devices)) {
-        LOGE("Failed to create the device storage");
-        return EXIT_FAILURE;
-    }
-
-    if (mqtt_dc_create(&client_cfg, true, &client)) {
-        LOGE("Failed to create the client");
-        return EXIT_FAILURE;
-    }
-
-    if (mqtt_dc_start(client, &broker)) {
-        LOGE("Failed to start the client");
-        return EXIT_FAILURE;
-    }
+    sec_i32_t next_device_stats_printing_at = now_utc_ms() + 1000*config.device_stats_printing_interval;
 
     while (!atomic_bool_load(&should_exit)) {
         // LOGI("Client state = %u", mqtt_dc_state(client));
@@ -146,9 +238,43 @@ int main() {
             }
         }
 
+        if (now_utc_ms() >= next_device_stats_printing_at) {
+            for (uint32_t i = 0; i < device_storage_size(devices); ++i) {
+                const device_t* dev = device_storage_at(devices, i);
+                const sec_i32_t since_last_update = now_utc_ms() / 1000 - dev->last_message_at;
+
+                LOGI(
+                    "Known device '%s'. Reported humidity %.02f(%), temperature %.02f(deg), battery %.02f(%) (%i seconds ago)",
+                    dev->id, dev->humidity, dev->temperature, dev->battery, since_last_update
+                );
+            }
+
+            next_device_stats_printing_at = now_utc_ms() + 1000*config.device_stats_printing_interval;
+        }
+
         sleep_ms(50);
     }
 
     mqtt_dc_stop(client);
+
+    free(config.host);
+    free(config.session_dump_file);
+
+    device_am_destroy(&monitor);
+    device_storage_destroy(&devices);
+    device_sd_destroy(&dumper);
+    mqtt_dc_destroy(&client, true);
+
     return EXIT_SUCCESS;
+
+fail:
+    free(config.host);
+    free(config.session_dump_file);
+
+    device_am_destroy(&monitor);
+    device_storage_destroy(&devices);
+    device_sd_destroy(&dumper);
+    mqtt_dc_destroy(&client, true);
+
+    return EXIT_FAILURE;
 }

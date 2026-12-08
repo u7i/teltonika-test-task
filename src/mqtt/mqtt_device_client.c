@@ -40,7 +40,7 @@ error_t mqtt_dc_create(const mqtt_device_client_config_t* cfg, bool init_lib, mq
     // Allocate resources needed for the queues
     CHECK_GOTO_FULL(
         !pthread_mutex_init(&self->measurements_mtx, nullptr),
-        free_cfg, TEL_NOMEM, "Failed to allocate measurements mutex for client '%s'", cfg->id
+        free_handle, TEL_NOMEM, "Failed to allocate measurements mutex for client '%s'", cfg->id
     );
 
     CHECK_GOTO_FULL(
@@ -66,10 +66,8 @@ free_alerts_mtx:
 free_measurements_mtx:
     pthread_mutex_destroy(&self->measurements_mtx);
 
-free_cfg:
-    free(self->cfg.id);
-
 free_handle:
+    free(self->cfg.id);
     free(self);
 
 release_lib:
