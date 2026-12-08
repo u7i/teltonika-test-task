@@ -47,8 +47,8 @@ Alerts are published to the `iot/devices/<device_id>/alert` topic as JSON messag
 4. glibc with POSIX/GNU extensions for system calls and CLI argument parsing
 5. GCC (v14+) with C23 (`-std=gnu23`) support
 
-### Build Instructions
-The build instructions are provided for Arch Linux.
+### Installation Instructions
+The build and installation instructions are provided for Arch Linux.
 
 ##### Application Dependencies Installation
 ```bash
@@ -71,6 +71,14 @@ source .venv/bin/activate
 pip install paho-mqtt
 ```
 
+##### Service Installation (Optional)
+```bash
+sudo cp ./teltonika_test_task /opt/
+sudo cp teltonika_test_task.service /etc/systemd/system/
+sudo chmod 644 /etc/systemd/system/teltonika_test_task.service
+sudo systemctl daemon-reload
+```
+
 ### Usage
 ##### Minimal Application Example
 
@@ -80,6 +88,11 @@ check the status of the local broker and start the simulator:
 ```bash
 systemctl status mosquitto
 source .venv/bin/activate && python tests/mqtt_simulator.py
+```
+
+If the broker is not running, start it with the following command:
+```bash
+systemctl start mosquitto
 ```
 
 After this, launch the application:
@@ -97,6 +110,17 @@ Usage: ./teltonika_test_task_app [-H host] [-P port] [-o file] [-b min-bat] [-t 
     min-bat  - LOW_BATTERY alert threshold (in percent, range 0 - 100)
     max-temp - HIGH_TEMPERATURE alert threshold 
     max-hum  - HIGH_HUMIDITY alert threshold (in percent, range 0 - 100) 
+```
+
+##### Service Usage
+Enable the service:
+```
+sudo systemctl enable --now teltonika_test_task 
+```
+
+After this, check its status:
+```bash
+sudo systemctl status teltonika_test_task
 ```
 
 ### Testing

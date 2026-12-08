@@ -1,0 +1,13 @@
+[Unit]
+Description=Teltonika Test Test
+After=mosquitto.service
+Wants=mosquitto.service
+
+[Service]
+Type=simple
+ExecStart=/opt/teltonika_test_task
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
