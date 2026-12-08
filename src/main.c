@@ -1,80 +1,3 @@
-// #include "devices/device_alert_monitor.h"
-// #include "devices/device_storage.h"
-//
-// #include "utils/log.h"
-// #include "devices/device_session_dumper.h"
-//
-// #include <stdlib.h>
-// #include <unistd.h>
-//
-// #define LOG_TAG "main"
-//
-// int main() {
-//     const device_alert_monitor_config_t am_cfg = {
-//         .min_battery_level = 20.f,
-//         .max_humidity = 80.f,
-//         .max_temperature = 30.f
-//     };
-//
-//     device_session_dumper_handle_t dumper = nullptr;
-//     device_alert_monitor_handle_t monitor = nullptr;
-//     device_storage_handle_t devices = nullptr;
-//
-//     // Install session dumper (if any provided)
-//     if (dsd_create("./example.txt", &dumper)) {
-//         LOGE("Failed to create the log file sink");
-//         return EXIT_FAILURE;
-//     }
-//
-//     // Create the alert monitor
-//     if (dam_create(&am_cfg, &monitor)) {
-//         LOGE("Failed to create the log file sink");
-//         return EXIT_FAILURE;
-//     }
-//
-//     while (true) {
-//         // Read measurement from the MQTT server
-//         struct timespec ts = {0};
-//         clock_gettime(CLOCK_REALTIME, &ts);
-//
-//         device_measurement_t measurement = {
-//             .device_id = "example_device",
-//             .temperature = 31.f,
-//             .humidity = 50.f,
-//             .battery_level = 123.f,
-//             .timestamp = ts.tv_sec
-//         };
-//
-//         // Push to the storage
-//         // if (ds_register_measurement(devices, &measurement)) {
-//         //     LOGW("Failed to register device '%s' measurement", measurement.device_id);
-//         // }
-//
-//         // Detect alerts
-//         if (dam_add_measurement(monitor, &measurement)) {
-//             LOGW("Failed to detect alerts from the device '%s' measurement", measurement.device_id);
-//         }
-//
-//         if (dsd_add_measurement(dumper, &measurement)) {
-//             LOGW("Failed to dump the device '%s' measurement", measurement.device_id);
-//         }
-//
-//         for (device_alert_t alert = {0}; dam_poll_alert(monitor, &alert);) {
-//             LOGI("Raised an alert '%s' for the device '%s'", alert.type, alert.value, alert.device_id);
-//
-//             if (dsd_add_alert(dumper, &alert)) {
-//                 LOGW("Failed to dump the device '%s' alert", alert.device_id);
-//             }
-//
-//             // TODO: Send to the client (how to implement?)
-//         }
-//
-//         sleep(1);
-//     }
-//
-//     return 0;
-// }
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -82,11 +5,27 @@
 
 #include "mqtt/mqtt_device_client.h"
 
+#include "devices/device_session_dumper.h"
+#include "devices/device_alert_monitor.h"
+#include "devices/device_storage.h"
+#include "devices/device_utils.h"
+
 #include "utils/time.h"
 #include "utils/log.h"
 #include "utils/atomic.h"
 
 #define LOG_TAG "main"
+
+struct config_t {
+    char* host;
+    uint16_t port;
+
+    char* session_dump_file;
+
+    pct_f_t min_battery_level;
+    pct_f_t max_humidity;
+    deg_f_t max_temperature;
+};
 
 static atomic_bool should_exit = false;
 
@@ -105,61 +44,108 @@ static error_t install_sigint_handler() {
     return sigaction(SIGINT, &sa, nullptr) == -1 ? TEL_ERROR : TEL_OK;
 }
 
-struct config_t {
-    char* host;
-    uint16_t port;
-
-};
-
 int main(void) {
     if (install_sigint_handler()) {
         LOGW("Failed to install sigint handler");
     }
 
+    struct config_t config = {
+        .host = "localhost",
+        .port = 1883,
+        .session_dump_file = nullptr,
+        .min_battery_level = 20,
+        .max_temperature = 30,
+        .max_humidity = 80
+    };
+
+    // TODO: How to parse CLI arguments (??)
+
     const mqtt_device_client_config_t client_cfg = {
-        .id = "example-client",
-        .reconnection_cooldown = 10,
-        .resubscription_cooldown = 10,
+        .id = "app",
+        .reconnection_cooldown = 3,
+        .resubscription_cooldown = 3,
         .keep_alive = 60,
         .delay = 50
     };
 
+    const device_alert_monitor_config_t am_cfg = {
+        .min_battery_level = config.min_battery_level,
+        .max_humidity = config.max_humidity,
+        .max_temperature = config.max_temperature
+    };
+
     const mqtt_broker_address_t broker = {
-        .host = "localhost",
-        .port = 1883,
+        .host = config.host,
+        .port = config.port,
     };
 
-    const device_alert_t alert = {
-        .device_id = "example-device",
-        .value = 123.f,
-        .type = DEVICE_ALERT_LOW_BATTERY_LEVEL,
-        .timestamp = 123
-    };
+    device_session_dumper_handle_t dumper = nullptr;
+    device_alert_monitor_handle_t monitor = nullptr;
+    device_storage_handle_t devices = nullptr;
+    mqtt_device_client_handle_t client = nullptr;
 
-    mqtt_device_client_handle_t client;
+    if (config.session_dump_file && device_sd_create(config.session_dump_file, &dumper)) {
+        LOGE("Failed to create the device session dumper");
+        return EXIT_FAILURE;
+    }
+
+    if (device_am_create(&am_cfg, &monitor)) {
+        LOGE("Failed to create the device alert monitor");
+        return EXIT_FAILURE;
+    }
+
+    if (device_storage_create(&devices)) {
+        LOGE("Failed to create the device storage");
+        return EXIT_FAILURE;
+    }
 
     if (mqtt_dc_create(&client_cfg, true, &client)) {
         LOGE("Failed to create the client");
-        return 1;
+        return EXIT_FAILURE;
     }
 
     if (mqtt_dc_start(client, &broker)) {
-        LOGE("Failed to create the client");
-        return 1;
+        LOGE("Failed to start the client");
+        return EXIT_FAILURE;
     }
 
     while (!atomic_bool_load(&should_exit)) {
-        LOGI("Client state = %u", mqtt_dc_state(client));
+        // LOGI("Client state = %u", mqtt_dc_state(client));
 
-        for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); ) {
+        for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); free(measurement.device_id)) {
             LOGI(
-                "Received telemetry from the device '%s': humidity = %.2f (deg); temperature = %.2f (deg); battery = %.2f (%)",
+                "Received telemetry from the device '%s': humidity = %.2f (%); temperature = %.2f (deg); battery = %.2f (%)",
                 measurement.device_id, measurement.humidity, measurement.temperature, measurement.battery_level
             )
+
+            if (device_storage_add_measurement(devices, &measurement)) {
+                LOGW("Failed to register device '%s' measurement", measurement.device_id);
+            }
+
+            if (dumper && device_sd_add_measurement(dumper, &measurement)) {
+                LOGW("Failed to dump the device '%s' measurement", measurement.device_id);
+            }
+
+            // Detect alerts
+            if (device_am_add_measurement(monitor, &measurement)) {
+                LOGW("Failed to detect alerts from the device '%s' measurement", measurement.device_id);
+            }
+
+            for (device_alert_t alert = {0}; device_am_poll_alert(monitor, &alert); free(alert.device_id)) {
+                LOGI("Raised an alert '%s' for the device '%s'", device_alert_type_to_str(alert.type), alert.value, alert.device_id);
+
+                if (dumper && device_sd_add_alert(dumper, &alert)) {
+                    LOGW("Failed to dump the device '%s' alert", alert.device_id);
+                }
+
+                if (mqtt_dc_publish_alert(client, &alert)) {
+                    LOGW("Failed to publish the device '%s' alert", alert.device_id);
+                }
+            }
+
         }
 
-        mqtt_dc_publish_alert(client, &alert);
-        sleep_ms(1000);
+        sleep_ms(50);
     }
 
     mqtt_dc_stop(client);

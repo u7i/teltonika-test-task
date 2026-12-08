@@ -76,23 +76,17 @@ int device_sd_add_alert(device_session_dumper_handle_t self, const device_alert_
     return 0;
 }
 
-static int p_dump_string(device_session_dumper_handle_t self, const char* fmt, ...) {
-    char buf[1024];
+static error_t p_dump_string(device_session_dumper_handle_t self, const char* fmt, ...) {
+    char* buf = nullptr;
     va_list args = {};
 
     va_start(args, fmt);
-    const uint16_t count = vsnprintf(buf, sizeof(buf), fmt, args);
+    const int count = asprintf(&buf, fmt, args);
     va_end(args);
 
-    if (fwrite(buf, 1, count, self->fd) < count) {
-        LOGE("Failed to write line to the dump '%s'", self->filename);
-        return EIO;
-    }
+    CHECK(count != -1, TEL_ERROR, "Failed to format the string");
+    CHECK(fwrite(buf, 1, count, self->fd) == count, TEL_ERROR, "Failed to write line to the dump '%s'", self->filename);
+    CHECK(!fflush(self->fd), TEL_ERROR, "Failed to flush to the dump '%s'", self->filename);
 
-    if (fflush(self->fd)) {
-        LOGE("Failed to flush to the dump '%s'", self->filename);
-        return EIO;
-    }
-
-    return 0;
+    return TEL_OK;
 }

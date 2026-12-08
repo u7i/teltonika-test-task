@@ -41,6 +41,8 @@ add_executable(teltonika_test_task
         include/utils/types.h
         include/utils/atomic.h
         src/utils/atomic.c
+        include/devices/device_utils.h
+        src/devices/device_utils.c
 )
 
 find_package(PkgConfig REQUIRED)
