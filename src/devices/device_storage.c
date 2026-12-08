@@ -43,7 +43,7 @@ error_t device_storage_add_measurement(device_storage_handle_t self, const devic
         if (measurement->timestamp > self->devices[i].last_message_at) {
             self->devices[i].temperature = measurement->temperature;
             self->devices[i].humidity = measurement->humidity;
-            self->devices[i].battery_level = measurement->battery_level;
+            self->devices[i].battery = measurement->battery;
             self->devices[i].last_message_at = measurement->timestamp;
         }
 
@@ -61,7 +61,7 @@ error_t device_storage_add_measurement(device_storage_handle_t self, const devic
         .id = device_id_copy,
         .temperature = measurement->temperature,
         .humidity = measurement->humidity,
-        .battery_level = measurement->battery_level,
+        .battery = measurement->battery,
         .last_message_at = measurement->timestamp,
     };
 

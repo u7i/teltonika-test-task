@@ -54,7 +54,7 @@ int device_sd_add_measurement(device_session_dumper_handle_t self, const device_
     CHECK(
         !p_dump_string(self,
             "measurement: timestamp = %d, device_id = '%s', temperature = %f, humidity = %f, battery = %f\n",
-            measurement->timestamp, measurement->device_id, measurement->temperature, measurement->humidity, measurement->battery_level
+            measurement->timestamp, measurement->device_id, measurement->temperature, measurement->humidity, measurement->battery
         ),
         EIO, "Failed to dump the measurement to the file '%s'", self->filename
     );

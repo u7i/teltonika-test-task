@@ -489,7 +489,7 @@ static error_t p_push_measurement(mqtt_device_client_handle_t self, const device
     // Take ownership of the measurement
     root->value = (device_measurement_t){
         .device_id = device_id_copy,
-        .battery_level = measurement->battery_level,
+        .battery = measurement->battery,
         .humidity = measurement->humidity,
         .temperature = measurement->temperature,
         .timestamp = measurement->timestamp

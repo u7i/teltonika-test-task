@@ -7,7 +7,7 @@
 typedef struct {
     float max_temperature;
     float max_humidity;
-    float min_battery_level;
+    float min_battery;
 } device_alert_monitor_config_t;
 
 /** Finds the anomalies in the incoming stream of device measurements. */

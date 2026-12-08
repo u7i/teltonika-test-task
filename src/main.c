@@ -22,12 +22,13 @@ struct config_t {
 
     char* session_dump_file;
 
-    pct_f_t min_battery_level;
+    pct_f_t min_battery;
     pct_f_t max_humidity;
     deg_f_t max_temperature;
 };
 
 static atomic_bool should_exit = false;
+
 
 static void on_sigint(int) {
     LOGI("Ctrl + C detected. The application will exit now");
@@ -44,7 +45,8 @@ static error_t install_sigint_handler() {
     return sigaction(SIGINT, &sa, nullptr) == -1 ? TEL_ERROR : TEL_OK;
 }
 
-int main(void) {
+
+int main() {
     if (install_sigint_handler()) {
         LOGW("Failed to install sigint handler");
     }
@@ -53,9 +55,9 @@ int main(void) {
         .host = "localhost",
         .port = 1883,
         .session_dump_file = nullptr,
-        .min_battery_level = 20,
-        .max_temperature = 30,
-        .max_humidity = 80
+        .min_battery = 20.f,
+        .max_temperature = 30.f,
+        .max_humidity = 80.f
     };
 
     // TODO: How to parse CLI arguments (??)
@@ -69,7 +71,7 @@ int main(void) {
     };
 
     const device_alert_monitor_config_t am_cfg = {
-        .min_battery_level = config.min_battery_level,
+        .min_battery = config.min_battery,
         .max_humidity = config.max_humidity,
         .max_temperature = config.max_temperature
     };
@@ -115,7 +117,7 @@ int main(void) {
         for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); free(measurement.device_id)) {
             LOGI(
                 "Received telemetry from the device '%s': humidity = %.2f (%); temperature = %.2f (deg); battery = %.2f (%)",
-                measurement.device_id, measurement.humidity, measurement.temperature, measurement.battery_level
+                measurement.device_id, measurement.humidity, measurement.temperature, measurement.battery
             )
 
             if (device_storage_add_measurement(devices, &measurement)) {
@@ -142,7 +144,6 @@ int main(void) {
                     LOGW("Failed to publish the device '%s' alert", alert.device_id);
                 }
             }
-
         }
 
         sleep_ms(50);

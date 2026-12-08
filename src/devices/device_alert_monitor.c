@@ -4,7 +4,9 @@
 #include "utils/macro.h"
 
 #include <stdlib.h>
-#include <stdint.h>
+#include <string.h>
+
+#include "devices/device_utils.h"
 
 error_t device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
     CHECK(cfg, TEL_INVAL, "The given config is null");
@@ -35,56 +37,25 @@ void device_am_destroy(device_alert_monitor_handle_t* self) {
 
 error_t device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
     CHECK(measurement, TEL_INVAL, "The given measurement is null");
+    CHECK(measurement->device_id, TEL_INVAL, "The given measurement device id is null");
 
     // For such a toy scenario the complex alert storage is an overkill. But in the real system the
     // alert handling logic is expected to be much more complex.
-    device_alert_t alerts[3] = {0};
-    uint8_t alerts_num = 0;
+    const bool low_battery = measurement->battery < self->cfg.min_battery;
+    const bool too_wet = measurement->humidity > self->cfg.max_humidity;
+    const bool too_hot = measurement->temperature > self->cfg.max_temperature;
 
-    if (measurement->battery_level < self->cfg.min_battery_level) {
-        alerts[alerts_num++] = (device_alert_t) {
-            .device_id = measurement->device_id,
-            .type = DEVICE_ALERT_LOW_BATTERY_LEVEL,
-            .value = measurement->battery_level,
-            .timestamp = time(nullptr)
-        };
+    if (low_battery && p_add_alert(self, measurement->device_id, DEVICE_ALERT_LOW_BATTERY, measurement->battery)) {
+        LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_LOW_BATTERY))
     }
 
-    if (measurement->humidity > self->cfg.max_humidity) {
-        alerts[alerts_num++] = (device_alert_t) {
-            .device_id = measurement->device_id,
-            .type = DEVICE_ALERT_HIGH_HUMIDITY,
-            .value = measurement->humidity,
-            .timestamp = time(nullptr)
-        };
+    if (too_wet && p_add_alert(self, measurement->device_id, DEVICE_ALERT_HIGH_HUMIDITY, measurement->humidity)) {
+        LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_HIGH_HUMIDITY))
     }
 
-    if (measurement->temperature > self->cfg.max_temperature) {
-        alerts[alerts_num++] = (device_alert_t) {
-            .device_id = measurement->device_id,
-            .type = DEVICE_ALERT_HIGH_TEMPERATURE,
-            .value = measurement->temperature,
-            .timestamp = time(nullptr)
-        };
+    if (too_hot && p_add_alert(self, measurement->device_id, DEVICE_ALERT_HIGH_TEMPERATURE, measurement->temperature)) {
+        LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_HIGH_TEMPERATURE))
     }
-
-    // Add the alerts to the front of the linked-list
-    int16_t alerts_written = 0;
-
-    for (; alerts_written < alerts_num; alerts_written++) {
-        struct p_device_alert_record_t* root = calloc(1, sizeof(struct p_device_alert_record_t));
-        CHECK_GOTO(root, free, "Failed to add an alert");
-
-        *root = (struct p_device_alert_record_t) { .next = self->alerts, .value = alerts[alerts_written] };
-        self->alerts = root;
-    }
-
-    return 0;
-
-free:
-    // Try to leave no garbage in case of failure
-    for (device_alert_t a = {0}; alerts_written && device_am_poll_alert(self, &a); --alerts_written) {}
-    return TEL_NOMEM;
 }
 
 bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {
@@ -101,4 +72,28 @@ bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* al
     free(root);
 
     return true;
+}
+
+error_t p_add_alert(device_alert_monitor_handle_t self, const char* device_id, device_alert_type_t type, float value) {
+    struct p_device_alert_record_t* root = calloc(1, sizeof(struct p_device_alert_record_t));
+    CHECK(root, TEL_NOMEM, "Failed to add an alert");
+
+    char* device_id_copy = strdup(device_id);
+    CHECK_GOTO(device_id_copy, free, "Failed to copy device id");
+
+    const device_alert_t alert = {
+        .device_id = device_id_copy,
+        .type = type,
+        .value = value,
+        .timestamp = now_utc_ms() / 1000
+    };
+
+    *root = (struct p_device_alert_record_t) { .next = self->alerts, .value = alert };
+    self->alerts = root;
+
+    return TEL_OK;
+
+free:
+    free(root);
+    return TEL_NOMEM;
 }

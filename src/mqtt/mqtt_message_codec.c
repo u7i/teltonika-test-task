@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #define LOG_TAG "mqtt-message-codec"
 
@@ -46,9 +47,9 @@ error_t mqtt_mc_deserialize_measurement(const char* src, const uint32_t len, dev
 
     *measurement = (device_measurement_t){
         .device_id = device_id_copy,
-        .temperature = (float)device_id->valuedouble,
-        .humidity = (float)temperature->valuedouble,
-        .battery_level = (float)battery->valuedouble,
+        .temperature = (float)temperature->valuedouble,
+        .humidity = (float)humidity->valuedouble,
+        .battery = (float)battery->valuedouble,
         .timestamp = timestamp->valueint
     };
 
@@ -85,7 +86,7 @@ error_t mqtt_mc_serialize_alert(const device_alert_t* alert, char** out, uint32_
     );
 
     CHECK_GOTO(
-        cJSON_AddNumberToObject(root, "value", alert->value),
+        cJSON_AddNumberToObject(root, "value", round((double)alert->value * 100.0) / 100.0), // double pushes out the error
         free_json, "Failed to add 'value' field"
     );
 
