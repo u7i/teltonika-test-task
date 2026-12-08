@@ -59,7 +59,7 @@ sudo systemctl enable --now mosquitto
 
 ##### Application Compilation
 ```bash
-git clone [https://github.com/u7i/teltonika-test-task](https://github.com/u7i/teltonika-test-task)
+git clone https://github.com/u7i/teltonika-test-task
 cd teltonika-test-task
 make all
 ```
