@@ -167,6 +167,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
+
     // Load the application
     const mqtt_device_client_config_t client_cfg = {
         .id = "app",

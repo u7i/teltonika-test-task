@@ -83,8 +83,8 @@ static error_t p_dump_string(device_session_dumper_handle_t self, const char* fm
     const int count = vasprintf(&buf, fmt, args);
     va_end(args);
 
-    CHECK(count != -1, TEL_ERROR, "Failed to format the string");
-    CHECK(fwrite(buf, 1, count, self->fd) == count, TEL_ERROR, "Failed to write line to the dump '%s'", self->filename);
+    CHECK(count >= 0, TEL_ERROR, "Failed to format the string");
+    CHECK(fwrite(buf, 1, count, self->fd) == (size_t)count, TEL_ERROR, "Failed to write line to the dump '%s'", self->filename);
     CHECK(!fflush(self->fd), TEL_ERROR, "Failed to flush to the dump '%s'", self->filename);
     CHECK(!fsync(fileno(self->fd)), TEL_ERROR, "Failed to sync the dump '%s' to disk", self->filename);
 
