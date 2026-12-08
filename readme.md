@@ -2,8 +2,8 @@
 
 ### Overview
 This project is an implementation of a test task for Teltonika.
-It implements a service that monitors device telemetry messages
-from an MQTT topic, detects abnormal device states, and reports them to a predefined topic.
+It implements a service that monitors device telemetry messages from an MQTT topic, detects abnormal device states, 
+and reports them to a predefined topic.
 
 As additional features, the application supports MQTT QoS 1 and periodically outputs information about all devices from which telemetry has been received. 
 Finally, it is capable of tracking stalled devices that have not sent any telemetry for a specific amount of time.
@@ -73,7 +73,7 @@ pip install paho-mqtt
 
 ##### Service Installation (Optional)
 ```bash
-sudo cp ./teltonika_test_task /opt/
+sudo cp ./teltonika_test_task /opt/teltonika_test_task_app
 sudo cp teltonika_test_task.service /etc/systemd/system/
 sudo chmod 644 /etc/systemd/system/teltonika_test_task.service
 sudo systemctl daemon-reload
@@ -98,12 +98,12 @@ systemctl start mosquitto
 After this, launch the application:
 
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 ##### Full Flags Cheatsheet
 ```
-Usage: ./teltonika_test_task_app [-H host] [-P port] [-o file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]
+Usage: ./teltonika_test_task [-H host] [-P port] [-o file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]
     host     - address of the MQTT broker (default localhost)
     port     - port of the MQTT broker (default 1883)
     file     - filename of the dump file for telemetry messages and alerts (optional) 
@@ -135,7 +135,7 @@ source .venv/bin/activate && python tests/mqtt_simulator.py
 ##### Connecting to the Mosquitto broker
 Run the application:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 In the output, you should see the following line:
@@ -146,7 +146,7 @@ I 2026-12-08 21:20:42.686 [mqtt-device-client] The client 'app' is ready to acce
 ##### Receiving telemetry from multiple devices
 Run the application:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 Within 10 seconds, you should see lines in the output similar to the following:
@@ -162,7 +162,7 @@ The values of the device ID, humidity, temperature, and battery fields should co
 ##### Alert detection
 Run the application, but do not run the simulator for this test:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 In a separate console, run the following commands to manually send telemetry packets:
@@ -182,7 +182,7 @@ I 2026-12-08 21:44:41.632 [main] Raised an alert 'LOW_BATTERY' for the device 'l
 ##### Alert publishing
 Run the application, but do not run the simulator for this test:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 In a separate console, run the following command to subscribe to the alerts topic:
@@ -203,7 +203,7 @@ The `mosquitto_sub` command should show the following line:
 ##### Malformed requests
 Run the application, but do not run the simulator for this test:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 In a separate console, run the following command to manually send a malformed telemetry packet:
@@ -220,7 +220,7 @@ E 2026-12-08 21:54:04.684 [mqtt-device-client] Failed to deserialize message for
 ##### Robustness against broker disconnections
 Run the application, but do not run the simulator for this test:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 In a separate console, run the following commands to restart the broker:
@@ -242,7 +242,7 @@ I 2026-12-08 21:56:10.822 [mqtt-device-client] The client 'app' is ready to acce
 ##### Graceful shutdown with SIGINT
 Run the application, but do not run the simulator for this test:
 ```bash
-./teltonika_test_task_app
+./teltonika_test_task
 ```
 
 After the client has connected to the broker, press Ctrl + C. In the command output, you should see the following lines:

@@ -6,7 +6,7 @@ set(CMAKE_C_STANDARD 23)
 include_directories(include)
 include_directories(.)
 
-add_library(teltonika_test_task
+add_library(teltonika_test_task_src
         include/utils/log.h
         include/utils/macro.h
         include/utils/error.h
@@ -44,12 +44,12 @@ add_library(teltonika_test_task
         src/utils/atomic.c
 )
 
-add_executable(teltonika_test_task_app src/main.c)
 add_executable(teltonika_test_task_tests tests/mqtt_message_codec.c)
+add_executable(teltonika_test_task src/main.c)
 
-# target_compile_options(teltonika_test_task PRIVATE -Wall -Wextra -Werror)
-# target_compile_options(teltonika_test_task_app PRIVATE -Wall -Wextra -Werror)
+# target_compile_options(teltonika_test_task_src PRIVATE -Wall -Wextra -Werror)
 # target_compile_options(teltonika_test_task_tests PRIVATE -Wall -Wextra -Werror)
+# target_compile_options(teltonika_test_task_app PRIVATE -Wall -Wextra -Werror)
 
 find_package(PkgConfig REQUIRED)
 find_package(cJSON REQUIRED)
@@ -57,7 +57,6 @@ find_package(cmocka REQUIRED)
 
 pkg_check_modules(MOSQUITTO REQUIRED IMPORTED_TARGET libmosquitto)
 
-target_link_libraries(teltonika_test_task PRIVATE PkgConfig::MOSQUITTO cjson)
-
-target_link_libraries(teltonika_test_task_app PRIVATE teltonika_test_task)
-target_link_libraries(teltonika_test_task_tests PRIVATE teltonika_test_task cmocka::cmocka)
+target_link_libraries(teltonika_test_task_src PRIVATE PkgConfig::MOSQUITTO cjson)
+target_link_libraries(teltonika_test_task_tests PRIVATE teltonika_test_task_src cmocka::cmocka)
+target_link_libraries(teltonika_test_task PRIVATE teltonika_test_task_src)
