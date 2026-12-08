@@ -4,7 +4,6 @@
 #include "utils/macro.h"
 
 #include <stdlib.h>
-#include <errno.h>
 #include <stdint.h>
 
 error_t device_am_create(const device_alert_monitor_config_t* cfg, device_alert_monitor_handle_t* handle) {
@@ -28,7 +27,6 @@ void device_am_destroy(device_alert_monitor_handle_t* self) {
 
     for (device_alert_t a = {0}; device_am_poll_alert(*self, &a);) {
         free(a.device_id);
-        free(a.type);
     }
 
     free(*self);
@@ -46,7 +44,7 @@ error_t device_am_add_measurement(device_alert_monitor_handle_t self, const devi
     if (measurement->battery_level < self->cfg.min_battery_level) {
         alerts[alerts_num++] = (device_alert_t) {
             .device_id = measurement->device_id,
-            .type = "LOW_BATTERY",
+            .type = DEVICE_ALERT_LOW_BATTERY_LEVEL,
             .value = measurement->battery_level,
             .timestamp = time(nullptr)
         };
@@ -55,7 +53,7 @@ error_t device_am_add_measurement(device_alert_monitor_handle_t self, const devi
     if (measurement->humidity > self->cfg.max_humidity) {
         alerts[alerts_num++] = (device_alert_t) {
             .device_id = measurement->device_id,
-            .type = "HIGH_HUMIDITY",
+            .type = DEVICE_ALERT_HIGH_HUMIDITY,
             .value = measurement->humidity,
             .timestamp = time(nullptr)
         };
@@ -64,7 +62,7 @@ error_t device_am_add_measurement(device_alert_monitor_handle_t self, const devi
     if (measurement->temperature > self->cfg.max_temperature) {
         alerts[alerts_num++] = (device_alert_t) {
             .device_id = measurement->device_id,
-            .type = "HIGH_TEMPERATURE",
+            .type = DEVICE_ALERT_HIGH_TEMPERATURE,
             .value = measurement->temperature,
             .timestamp = time(nullptr)
         };

@@ -58,7 +58,17 @@ free:
 }
 
 error_t mqtt_mc_serialize_alert(const device_alert_t* alert, char** out, uint32_t* len) {
-    CHECK(out, TEL_INVAL, "The output string is null");
+    CHECK(alert, TEL_INVAL, "The given alert is null");
+    CHECK(out, TEL_INVAL, "The output buffer is null");
+    CHECK(len, TEL_INVAL, "The output length is null");
+
+    const char* types[] = {
+        [DEVICE_ALERT_LOW_BATTERY_LEVEL] = "LOW_BATTERY",
+        [DEVICE_ALERT_HIGH_TEMPERATURE] = "HIGH_TEMPERATURE",
+        [DEVICE_ALERT_HIGH_HUMIDITY] = "HIGH_HUMIDITY"
+    };
+
+    CHECK(alert->type < sizeof(types) / sizeof(types[0]) && types[alert->type], TEL_INVAL, "The alert type %u is invalid", alert->type);
 
     cJSON* root = cJSON_CreateObject();
     CHECK(root, TEL_NOMEM, "Failed to allocate JSON object");
@@ -69,7 +79,7 @@ error_t mqtt_mc_serialize_alert(const device_alert_t* alert, char** out, uint32_
     );
 
     CHECK_GOTO(
-        cJSON_AddStringToObject(root, "alert", alert->type),
+        cJSON_AddStringToObject(root, "alert", types[alert->type]),
         free, "Failed to add 'alert' field"
     );
 

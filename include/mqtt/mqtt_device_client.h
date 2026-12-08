@@ -12,7 +12,6 @@ typedef struct {
 
     sec_i32_t reconnection_cooldown;
     sec_i32_t resubscription_cooldown;
-    sec_i32_t republishing_cooldown;
     sec_i32_t keep_alive;
 
     ms_i64_t delay; ///< Delay should be lower than 500(ms)

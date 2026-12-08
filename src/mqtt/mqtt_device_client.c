@@ -5,6 +5,7 @@
 
 #include "utils/macro.h"
 #include "utils/error.h"
+#include "utils/atomic.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +36,6 @@ error_t mqtt_dc_create(const mqtt_device_client_config_t* cfg, bool init_lib, mq
     self->cfg.keep_alive_sec = cfg->keep_alive;
     self->cfg.reconnection_cooldown = cfg->reconnection_cooldown;
     self->cfg.resubscription_cooldown = cfg->resubscription_cooldown;
-    self->cfg.republishing_cooldown = cfg->republishing_cooldown;
 
     // Allocate resources needed for the queues
     CHECK_GOTO_FULL(
@@ -54,7 +54,6 @@ error_t mqtt_dc_create(const mqtt_device_client_config_t* cfg, bool init_lib, mq
 
     mosquitto_connect_callback_set(self->mosq, p_on_connected);
     mosquitto_subscribe_callback_set(self->mosq, p_on_subscribed);
-    mosquitto_publish_callback_set(self->mosq, p_on_published);
     mosquitto_disconnect_callback_set(self->mosq, p_on_disconnected);
     mosquitto_message_callback_set(self->mosq, p_on_message_arrived);
 
@@ -86,8 +85,8 @@ void mqtt_dc_destroy(mqtt_device_client_handle_t* self, bool free_lib) {
         return;
     }
 
-    if (mqtt_dc_state(*self) != MQTT_DC_IDLING) {
-        __atomic_store_n(&(*self)->worker_should_stop, true, __ATOMIC_SEQ_CST);
+    if (atomic_bool_load(&(*self)->worker_running)) {
+        atomic_bool_store(&(*self)->worker_should_stop, true);
         pthread_join((*self)->worker, nullptr);
     }
 
@@ -95,16 +94,8 @@ void mqtt_dc_destroy(mqtt_device_client_handle_t* self, bool free_lib) {
         free(m.device_id);
     }
 
-    for (struct p_alert_record_t* a = nullptr; p_poll_alert(*self, &a); ) {
-        free(a->value.device_id);
-        free(a->value.type);
-        free(a);
-    }
-
-    if ((*self)->publisher_picked_alert) {
-        free((*self)->publisher_picked_alert->value.device_id);
-        free((*self)->publisher_picked_alert->value.type);
-        free((*self)->publisher_picked_alert);
+    for (device_alert_t a = {0}; p_poll_alert(*self, &a); ) {
+        free(a.device_id);
     }
 
     pthread_mutex_destroy(&(*self)->alerts_mtx);
@@ -126,7 +117,7 @@ void mqtt_dc_destroy(mqtt_device_client_handle_t* self, bool free_lib) {
 error_t mqtt_dc_start(mqtt_device_client_handle_t self, const mqtt_broker_address_t* broker) {
     CHECK(broker, TEL_INVAL, "The given broker is null");
     CHECK(broker->host, TEL_INVAL, "The given broker host is null");
-    CHECK(!p_load_atomic_bool(&self->worker_running), TEL_ERROR, "The client is already running");
+    CHECK(!atomic_bool_load(&self->worker_running), TEL_ERROR, "The client is already running");
 
     free(self->broker.host);
     self->broker.host = strdup(broker->host);
@@ -141,7 +132,7 @@ error_t mqtt_dc_start(mqtt_device_client_handle_t self, const mqtt_broker_addres
         abort_start, "Failed to start the worker thread for client '%s'", self->cfg.id
     );
 
-    while (!p_load_atomic_bool(&self->worker_running)) {
+    while (!atomic_bool_load(&self->worker_running)) {
         sched_yield();
     }
 
@@ -154,9 +145,9 @@ abort_start:
 }
 
 error_t mqtt_dc_stop(mqtt_device_client_handle_t self) {
-    CHECK(p_load_atomic_bool(&self->worker_running), TEL_ERROR, "The client '%s' has already stopped", self->cfg.id);
+    CHECK(atomic_bool_load(&self->worker_running), TEL_ERROR, "The client '%s' has already stopped", self->cfg.id);
 
-    p_store_atomic_bool(&self->worker_should_stop, true);
+    atomic_bool_store(&self->worker_should_stop, true);
     pthread_join(self->worker, nullptr);
 
     return TEL_OK;
@@ -166,36 +157,30 @@ error_t mqtt_dc_publish_alert(mqtt_device_client_handle_t self, const device_ale
     CHECK(alert, TEL_INVAL, "The given alert is null");
     CHECK(alert->device_id, TEL_INVAL, "The given alert device-id is null");
 
-    struct p_alert_record_t* new_root = calloc(1, sizeof(struct p_alert_record_t));
-    CHECK(new_root, TEL_NOMEM, "Failed to allocate the memory for the new alert");
+    struct p_alert_record_t* root = calloc(1, sizeof(struct p_alert_record_t));
+    CHECK(root, TEL_NOMEM, "Failed to allocate the memory for the new alert");
 
     char* device_id_copy = strdup(alert->device_id);
     CHECK_GOTO(device_id_copy, free_record, "Failed to copy the alert device id");
 
-    char* type_copy = strdup(alert->type);
-    CHECK_GOTO(type_copy, free_dev_id, "Failed to copy the alert type");
-
-    new_root->value = (device_alert_t){
+    root->value = (device_alert_t){
         .device_id = device_id_copy,
-        .type = type_copy,
+        .type = alert->type,
         .value = alert->value,
         .timestamp = alert->timestamp
     };
 
     pthread_mutex_lock(&self->alerts_mtx);
     {
-        new_root->next = self->alerts;
-        self->alerts = new_root;
+        root->next = self->alerts;
+        self->alerts = root;
     }
     pthread_mutex_unlock(&self->alerts_mtx);
 
     return TEL_OK;
 
-free_dev_id:
-    free(device_id_copy);
-
 free_record:
-    free(new_root);
+    free(root);
     return TEL_NOMEM;
 }
 
@@ -231,14 +216,15 @@ static void* p_worker(void* arg) {
     // From the perspective of performance it would be better to implement the even-driven
     // architecture, but for this application a simple poll would be enough
     mqtt_device_client_handle_t self = arg;
-    struct p_alert_record_t* alert = nullptr;
+    device_alert_t alert = {0};
 
-    p_store_atomic_bool(&self->worker_running, true);
     self->state = MQTT_DC_CONNECTING;
+    atomic_bool_store(&self->worker_running, true);
+
     p_connect_to_broker(self);
 
     for (uint8_t i = 0; i < 2; i += mqtt_dc_state(self) == MQTT_DC_IDLING) {
-        if (self->state != MQTT_DC_IDLING && p_load_atomic_bool(&self->worker_should_stop)) {
+        if (self->state != MQTT_DC_IDLING && atomic_bool_load(&self->worker_should_stop)) {
             p_kill(self);
         }
 
@@ -255,44 +241,17 @@ static void* p_worker(void* arg) {
             p_subscribe_to_measurements(self);
         }
 
-        // "On state changed" action
-        if (mqtt_dc_state(self) == MQTT_DC_RUNNING && self->publisher_state == P_PUB_IDLING) {
-            self->publisher_state = P_PUB_RUNNING; // forget about previous delays
-        }
-
-        if (mqtt_dc_state(self) != MQTT_DC_RUNNING && (self->publisher_state == P_PUB_RUNNING || self->publisher_state == P_PUB_AWAITING_REPUBLISHING)) {
-            self->publisher_state = P_PUB_IDLING;
-        }
-
-        if (mqtt_dc_state(self) != MQTT_DC_RUNNING && self->publisher_state == P_PUB_PROCESSING) {
-            pthread_mutex_lock(&self->alerts_mtx);
-            {
-                self->publisher_picked_alert->next = self->alerts;
-                self->alerts = self->publisher_picked_alert;
-            }
-            pthread_mutex_unlock(&self->alerts_mtx);
-
-            self->publisher_picked_alert = nullptr;
-            self->publisher_picked_alert_mid = 0;
-            self->publisher_state = P_PUB_IDLING;
-        }
-
-        // "Timer" action
-        if (self->publisher_state == P_PUB_AWAITING_REPUBLISHING && now_utc_ms() > self->publisher_next_republishing_at) {
-            self->publisher_state = P_PUB_RUNNING;
-        }
-
         // "New alert" action
-        if (self->publisher_state == P_PUB_RUNNING && p_poll_alert(self, &alert)) {
-            self->publisher_state = P_PUB_PROCESSING;
-            p_pick_and_publish_alert(self, &alert);
+        if (mqtt_dc_state(self) == MQTT_DC_RUNNING && p_poll_alert(self, &alert)) {
+            p_publish_alert(self, &alert);
+            free(alert.device_id);
         }
 
         mosquitto_loop(self->mosq, 0, 1); // ignore errors as the state machine is driven by callbacks
         sleep_ms(self->cfg.delay);
     }
 
-    p_store_atomic_bool(&self->worker_running, false);
+    atomic_bool_store(&self->worker_running, false);
     return nullptr;
 }
 
@@ -376,30 +335,24 @@ static void p_on_subscription_failed(mqtt_device_client_handle_t self) {
 }
 
 
-static void p_pick_and_publish_alert(mqtt_device_client_handle_t self, struct p_alert_record_t** alert) {
-    assert(self->publisher_state == P_PUB_PROCESSING);
-
-    self->publisher_picked_alert = *alert;
-    *alert = nullptr;
-
+static void p_publish_alert(mqtt_device_client_handle_t self, const device_alert_t* alert) {
     char* topic = nullptr;
-
-    CHECKW_GOTO(
-        asprintf(&topic, p_mqtt_alerts_topic_tpl, self->publisher_picked_alert->value.device_id) != -1,
-        fail, "Failed to format the topic for client '%s' device '%s' alert", self->cfg.id, self->publisher_picked_alert->value.device_id
+    CHECKW_VOID(
+        asprintf(&topic, p_mqtt_alerts_topic_tpl, alert->device_id) != -1,
+        "Failed to format the topic for client '%s' device '%s' alert", self->cfg.id, alert->device_id
     );
 
     char* payload = nullptr;
     uint32_t payload_len = 0;
 
     CHECKW_GOTO(
-        !mqtt_mc_serialize_alert(&self->publisher_picked_alert->value, &payload, &payload_len),
-        free_topic, "Failed to format the alert for client '%s' device '%s'", self->cfg.id, self->publisher_picked_alert->value.device_id
+        !mqtt_mc_serialize_alert(alert, &payload, &payload_len),
+        free_topic, "Failed to format the alert for client '%s' device '%s'", self->cfg.id, alert->device_id
     );
 
     CHECKW_GOTO(
-        !mosquitto_publish(self->mosq, &self->publisher_picked_alert_mid, topic, (int)payload_len, payload, 1, false),
-        free_payload, "Failed init to device '%s' alert publishing for client '%s'", self->publisher_picked_alert->value.device_id, self->cfg.id
+        !mosquitto_publish(self->mosq, nullptr, topic, (int)payload_len, payload, 1, false),
+        free_payload, "Failed init to device '%s' alert publishing for client '%s'", alert->device_id, self->cfg.id
     );
 
     free(topic);
@@ -411,52 +364,18 @@ free_payload:
 
 free_topic:
     free(topic);
-
-fail:
-    p_on_publishing_failed(self);
 }
-
-static void p_on_published(struct mosquitto*, void* arg, int mid) {
-    mqtt_device_client_handle_t self = arg;
-
-    // At QoS 1.0 the remaining PUBACK may still arrive
-    CHECK_VOID(
-        self->publisher_state == P_PUB_PROCESSING && mid == self->publisher_picked_alert_mid,
-        "Received unexpected publishing for the client '%s'", self->cfg.id
-    );
-
-    free(self->publisher_picked_alert->value.device_id);
-    free(self->publisher_picked_alert->value.type);
-    free(self->publisher_picked_alert);
-
-    self->publisher_picked_alert = nullptr;
-    self->publisher_picked_alert_mid = 0;
-    self->publisher_state = P_PUB_RUNNING;
-}
-
-static void p_on_publishing_failed(mqtt_device_client_handle_t self) {
-    pthread_mutex_lock(&self->alerts_mtx);
-    {
-        self->publisher_picked_alert->next = self->alerts;
-        self->alerts = self->publisher_picked_alert;
-    }
-    pthread_mutex_unlock(&self->alerts_mtx);
-
-    self->publisher_picked_alert = nullptr;
-    self->publisher_picked_alert_mid = 0;
-    self->publisher_next_republishing_at = now_utc_ms() + 1000*self->cfg.republishing_cooldown;
-    self->publisher_state = P_PUB_AWAITING_REPUBLISHING;
-}
-
 
 static void p_kill(mqtt_device_client_handle_t self) {
+    assert(mqtt_dc_state(self) != MQTT_DC_IDLING);
+
     if (mqtt_dc_state(self) == MQTT_DC_AWAITING_RECONNECTION) {
         // We can immediately kill the connection without waiting for the cooldown to elapse
         p_set_state(self, MQTT_DC_IDLING);
         return;
     }
 
-    // Trigger p_connect_to_broker by issuing a disconnect
+    // Trigger shutdown by issuing an intentional disconnect
     CHECKW_GOTO(
         !mosquitto_disconnect(self->mosq),
         kill, "Failed to init the client '%s' disconnection properly. Killing it", self->cfg.id
@@ -476,20 +395,22 @@ static void p_on_disconnected(struct mosquitto*, void* arg, int rc) {
         "Received unexpected disconnection for the client '%s'", self->cfg.id
     );
 
-    if (!rc) {
+    self->next_connection_at = now_utc_ms() + 1000*self->cfg.reconnection_cooldown;
+    p_set_state(self, MQTT_DC_AWAITING_RECONNECTION);
+
+    if (rc) {
+        LOGI(
+            "Scheduling the client '%s' reconnection to broker '%s:%u' (disconnected due to '%s')",
+            self->cfg.id, self->broker.host, self->broker.port, mosquitto_strerror(rc)
+        );
+    } else {
         p_set_state(self, MQTT_DC_IDLING);
         LOGI("Stopped the client '%s'", self->cfg.id);
-        return;
     }
-
-    p_set_state(self, MQTT_DC_CONNECTING);
-    LOGI("Reconnecting the client '%s' to broker '%s:%u' (disconnected due to '%s')", self->cfg.id, self->broker.host, self->broker.port, mosquitto_strerror(rc));
-
-    p_connect_to_broker(self);
 }
 
 static void p_on_kill_failed(mqtt_device_client_handle_t self) {
-    p_set_state(self, MQTT_DC_IDLING); // forcefully quit without taking care
+    p_set_state(self, MQTT_DC_IDLING); // forcefully quit
 }
 
 
@@ -501,7 +422,7 @@ static void p_on_message_arrived(struct mosquitto*, void* arg, const struct mosq
     device_measurement_t measurement = {0};
 
     CHECK_VOID(
-        sscanf(msg->topic, p_mqtt_measurements_topic_tpl, &topic_dev_id),
+        sscanf(msg->topic, p_mqtt_measurements_topic_tpl, &topic_dev_id) >= 0,
         "Failed to parse the topic id '%s' for client '%s'", msg->topic, self->cfg.id
     );
 
@@ -534,16 +455,7 @@ static void p_set_state(mqtt_device_client_handle_t self, mqtt_device_client_sta
     __atomic_store_n(&self->state, state, __ATOMIC_SEQ_CST);
 }
 
-static void p_store_atomic_bool(_Atomic(bool) *dst, bool value) {
-    __atomic_store_n(dst, value, __ATOMIC_SEQ_CST);
-}
-
-static bool p_load_atomic_bool(_Atomic(bool)* dst) {
-    const _Atomic(bool) state = __atomic_load_n(dst, __ATOMIC_SEQ_CST);
-    return state;
-}
-
-static bool p_poll_alert(mqtt_device_client_handle_t self, struct p_alert_record_t** alert) {
+static bool p_poll_alert(mqtt_device_client_handle_t self, device_alert_t* alert) {
     CHECKW(alert, false, "The given alert is null");
     struct p_alert_record_t* root = nullptr;
 
@@ -560,21 +472,22 @@ static bool p_poll_alert(mqtt_device_client_handle_t self, struct p_alert_record
         return false;
     }
 
-    *alert = root;
+    *alert = root->value;
+    free(root);
     return true;
 }
 
 static error_t p_push_measurement(mqtt_device_client_handle_t self, const device_measurement_t* measurement) {
     CHECK(measurement, TEL_INVAL, "The given measurement is invalid");
 
-    struct p_measurement_record_t* new_root = calloc(1, sizeof(struct p_measurement_record_t));
-    CHECK(new_root, TEL_NOMEM, "Failed to allocate the memory for the new measurement");
+    struct p_measurement_record_t* root = calloc(1, sizeof(struct p_measurement_record_t));
+    CHECK(root, TEL_NOMEM, "Failed to allocate the memory for the new measurement");
 
     char* device_id_copy = strdup(measurement->device_id);
     CHECK_GOTO(device_id_copy, free_record, "Failed to copy the measurement device id");
 
     // Take ownership of the measurement
-    new_root->value = (device_measurement_t){
+    root->value = (device_measurement_t){
         .device_id = device_id_copy,
         .battery_level = measurement->battery_level,
         .humidity = measurement->humidity,
@@ -583,13 +496,15 @@ static error_t p_push_measurement(mqtt_device_client_handle_t self, const device
     };
 
     pthread_mutex_lock(&self->measurements_mtx);
-    new_root->next = self->measurements;
-    self->measurements = new_root;
+    {
+        root->next = self->measurements;
+        self->measurements = root;
+    }
     pthread_mutex_unlock(&self->measurements_mtx);
 
     return TEL_OK;
 
 free_record:
-    free(new_root);
+    free(root);
     return TEL_NOMEM;
 }

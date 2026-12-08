@@ -77,14 +77,45 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <signal.h>
+#include <stdatomic.h>
 
 #include "mqtt/mqtt_device_client.h"
+
 #include "utils/time.h"
 #include "utils/log.h"
+#include "utils/atomic.h"
 
 #define LOG_TAG "main"
 
+static atomic_bool should_exit = false;
+
+static void on_sigint(int) {
+    LOGI("Ctrl + C detected. The application will exit now");
+    atomic_bool_store(&should_exit, true);
+}
+
+static error_t install_sigint_handler() {
+    struct sigaction sa = {0};
+
+    sa.sa_handler = on_sigint;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+
+    return sigaction(SIGINT, &sa, nullptr) == -1 ? TEL_ERROR : TEL_OK;
+}
+
+struct config_t {
+    char* host;
+    uint16_t port;
+
+};
+
 int main(void) {
+    if (install_sigint_handler()) {
+        LOGW("Failed to install sigint handler");
+    }
+
     const mqtt_device_client_config_t client_cfg = {
         .id = "example-client",
         .reconnection_cooldown = 10,
@@ -101,7 +132,7 @@ int main(void) {
     const device_alert_t alert = {
         .device_id = "example-device",
         .value = 123.f,
-        .type = "EXPL",
+        .type = DEVICE_ALERT_LOW_BATTERY_LEVEL,
         .timestamp = 123
     };
 
@@ -112,16 +143,12 @@ int main(void) {
         return 1;
     }
 
-    mqtt_dc_publish_alert(client, &alert);
-    mqtt_dc_publish_alert(client, &alert);
-    mqtt_dc_publish_alert(client, &alert);
-
     if (mqtt_dc_start(client, &broker)) {
         LOGE("Failed to create the client");
         return 1;
     }
 
-    for (uint8_t i = 0; i < 10; ++i) {
+    while (!atomic_bool_load(&should_exit)) {
         LOGI("Client state = %u", mqtt_dc_state(client));
 
         for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); ) {
@@ -131,6 +158,7 @@ int main(void) {
             )
         }
 
+        mqtt_dc_publish_alert(client, &alert);
         sleep_ms(1000);
     }
 
