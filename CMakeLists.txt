@@ -8,25 +8,42 @@ include_directories(.)
 
 add_executable(teltonika_test_task
         include/utils/log.h
-        include/utils/log_file_sink.h
-        include/utils/log_macro.h
+        include/devices/device_session_dumper.h
+        include/utils/macro.h
 
         include/devices/device_alert_monitor.h
         include/devices/device_storage.h
         include/devices/device.h
 
-        include/mqtt/mqtt_message_parser.h
+        include/mqtt/mqtt_message_codec.h
         include/mqtt/mqtt_device_client.h
 
         private/utils/log.h
-        private/utils/log_file_sink.h
+        private/devices/device_session_dumper.h
+
+        private/devices/device_alert_monitor.h
+        private/devices/device_storage.h
 
         src/utils/log.c
-        src/utils/log_file_sink.c
+        src/devices/device_session_dumper.c
+
+        src/devices/device_alert_monitor.c
+
+        src/mqtt/mqtt_message_codec.c
+
         src/main.c
+        src/mqtt/mqtt_device_client.c
+        private/mqtt/mqtt_device_client.h
+        include/utils/error.h
+        include/utils/time.h
+        src/utils/time.c
+        src/devices/device_storage.c
+        include/utils/types.h
 )
 
 find_package(PkgConfig REQUIRED)
+find_package(cJSON REQUIRED)
+
 pkg_check_modules(MOSQUITTO REQUIRED IMPORTED_TARGET libmosquitto)
 
-target_link_libraries(teltonika_test_task PRIVATE PkgConfig::MOSQUITTO)
+target_link_libraries(teltonika_test_task PRIVATE PkgConfig::MOSQUITTO cjson)

@@ -1,87 +1,139 @@
+// #include "devices/device_alert_monitor.h"
+// #include "devices/device_storage.h"
 //
 // #include "utils/log.h"
-// #include "utils/log_file_sink.h"
+// #include "devices/device_session_dumper.h"
 //
+// #include <stdlib.h>
+// #include <unistd.h>
+//
+// #define LOG_TAG "main"
 //
 // int main() {
-//     log_file_sink_handle_t lfs;
-//     lfs_create("./example.txt", &lfs);
+//     const device_alert_monitor_config_t am_cfg = {
+//         .min_battery_level = 20.f,
+//         .max_humidity = 80.f,
+//         .max_temperature = 30.f
+//     };
 //
-//     log_set_user_sink(lfs_get_sink(), lfs);
+//     device_session_dumper_handle_t dumper = nullptr;
+//     device_alert_monitor_handle_t monitor = nullptr;
+//     device_storage_handle_t devices = nullptr;
 //
-//     logi("main", "Hello, world!");
-//     logw("main", "Hello, world!");
-//     loge("main", "Hello, world!");
+//     // Install session dumper (if any provided)
+//     if (dsd_create("./example.txt", &dumper)) {
+//         LOGE("Failed to create the log file sink");
+//         return EXIT_FAILURE;
+//     }
+//
+//     // Create the alert monitor
+//     if (dam_create(&am_cfg, &monitor)) {
+//         LOGE("Failed to create the log file sink");
+//         return EXIT_FAILURE;
+//     }
+//
+//     while (true) {
+//         // Read measurement from the MQTT server
+//         struct timespec ts = {0};
+//         clock_gettime(CLOCK_REALTIME, &ts);
+//
+//         device_measurement_t measurement = {
+//             .device_id = "example_device",
+//             .temperature = 31.f,
+//             .humidity = 50.f,
+//             .battery_level = 123.f,
+//             .timestamp = ts.tv_sec
+//         };
+//
+//         // Push to the storage
+//         // if (ds_register_measurement(devices, &measurement)) {
+//         //     LOGW("Failed to register device '%s' measurement", measurement.device_id);
+//         // }
+//
+//         // Detect alerts
+//         if (dam_add_measurement(monitor, &measurement)) {
+//             LOGW("Failed to detect alerts from the device '%s' measurement", measurement.device_id);
+//         }
+//
+//         if (dsd_add_measurement(dumper, &measurement)) {
+//             LOGW("Failed to dump the device '%s' measurement", measurement.device_id);
+//         }
+//
+//         for (device_alert_t alert = {0}; dam_poll_alert(monitor, &alert);) {
+//             LOGI("Raised an alert '%s' for the device '%s'", alert.type, alert.value, alert.device_id);
+//
+//             if (dsd_add_alert(dumper, &alert)) {
+//                 LOGW("Failed to dump the device '%s' alert", alert.device_id);
+//             }
+//
+//             // TODO: Send to the client (how to implement?)
+//         }
+//
+//         sleep(1);
+//     }
 //
 //     return 0;
 // }
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <mosquitto.h>
 
-#define BROKER_HOST "localhost"
-#define BROKER_PORT 1883
-#define TOPIC       "libmosquitto/example/test"
+#include "mqtt/mqtt_device_client.h"
+#include "utils/time.h"
+#include "utils/log.h"
 
-/* Called when the broker responds to our connection request */
-void on_connect(struct mosquitto *mosq, void *userdata, int rc) {
-    if (rc != 0) {
-        fprintf(stderr, "Connection failed: %s\n", mosquitto_connack_string(rc));
-        mosquitto_disconnect(mosq);
-        return;
-    }
-
-    printf("Connected to %s:%d\n", BROKER_HOST, BROKER_PORT);
-
-    /* Subscribe to the topic */
-    mosquitto_subscribe(mosq, NULL, TOPIC, 0);
-
-    /* Publish a test message to the same topic */
-    const char *payload = "Hello from libmosquitto!";
-    mosquitto_publish(mosq, NULL, TOPIC, (int)strlen(payload), payload, 0, false);
-}
-
-/* Called when a message arrives on a subscribed topic */
-void on_message(struct mosquitto *mosq, void *userdata, const struct mosquitto_message *msg) {
-    if (msg->payloadlen > 0) {
-        printf("Received on [%s]: %.*s\n", msg->topic, msg->payloadlen, (char *)msg->payload);
-    } else {
-        printf("Received on [%s]: (empty)\n", msg->topic);
-    }
-
-    /* Disconnect after receiving our test message so the program exits cleanly */
-    mosquitto_disconnect(mosq);
-}
+#define LOG_TAG "main"
 
 int main(void) {
-    mosquitto_lib_init();
+    const mqtt_device_client_config_t client_cfg = {
+        .id = "example-client",
+        .reconnection_cooldown = 10,
+        .resubscription_cooldown = 10,
+        .keep_alive = 60,
+        .delay = 50
+    };
 
-    /* Create a new client instance (NULL = auto-generated client ID, true = clean session) */
-    struct mosquitto *mosq = mosquitto_new(NULL, true, NULL);
-    if (!mosq) {
-        fprintf(stderr, "Error: Out of memory.\n");
-        mosquitto_lib_cleanup();
-        return EXIT_FAILURE;
+    const mqtt_broker_address_t broker = {
+        .host = "localhost",
+        .port = 1883,
+    };
+
+    const device_alert_t alert = {
+        .device_id = "example-device",
+        .value = 123.f,
+        .type = "EXPL",
+        .timestamp = 123
+    };
+
+    mqtt_device_client_handle_t client;
+
+    if (mqtt_dc_create(&client_cfg, true, &client)) {
+        LOGE("Failed to create the client");
+        return 1;
     }
 
-    mosquitto_connect_callback_set(mosq, on_connect);
-    mosquitto_message_callback_set(mosq, on_message);
+    mqtt_dc_publish_alert(client, &alert);
+    mqtt_dc_publish_alert(client, &alert);
+    mqtt_dc_publish_alert(client, &alert);
 
-    /* Connect with a 60-second keepalive */
-    int rc = mosquitto_connect(mosq, BROKER_HOST, BROKER_PORT, 60);
-    if (rc != MOSQ_ERR_SUCCESS) {
-        fprintf(stderr, "Unable to connect: %s\n", mosquitto_strerror(rc));
-        mosquitto_destroy(mosq);
-        mosquitto_lib_cleanup();
-        return EXIT_FAILURE;
+    if (mqtt_dc_start(client, &broker)) {
+        LOGE("Failed to create the client");
+        return 1;
     }
 
-    /* Blocking network loop; returns after mosquitto_disconnect() is called */
-    mosquitto_loop_forever(mosq, -1, 1);
+    for (uint8_t i = 0; i < 10; ++i) {
+        LOGI("Client state = %u", mqtt_dc_state(client));
 
-    mosquitto_destroy(mosq);
-    mosquitto_lib_cleanup();
+        for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); ) {
+            LOGI(
+                "Received telemetry from the device '%s': humidity = %.2f (deg); temperature = %.2f (deg); battery = %.2f (%)",
+                measurement.device_id, measurement.humidity, measurement.temperature, measurement.battery_level
+            )
+        }
+
+        sleep_ms(1000);
+    }
+
+    mqtt_dc_stop(client);
     return EXIT_SUCCESS;
 }
