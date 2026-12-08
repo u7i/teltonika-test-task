@@ -1,10 +1,4 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <signal.h>
-#include <stdatomic.h>
-#include <getopt.h>
-#include <string.h>
-
+// Created by Anton. Part of the Teltonika-Test-Task project
 #include "mqtt/mqtt_device_client.h"
 
 #include "devices/device_session_dumper.h"
@@ -17,7 +11,14 @@
 #include "utils/atomic.h"
 #include "utils/macro.h"
 
-#define LOG_TAG "main"
+#include <stdio.h>
+#include <stdlib.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <getopt.h>
+#include <string.h>
+
+static const char* LOG_TAG = "main";
 
 struct config_t {
     char* host;

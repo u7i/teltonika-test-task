@@ -56,6 +56,8 @@ error_t device_am_add_measurement(device_alert_monitor_handle_t self, const devi
     if (too_hot && p_add_alert(self, measurement->device_id, DEVICE_ALERT_HIGH_TEMPERATURE, measurement->temperature)) {
         LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_HIGH_TEMPERATURE))
     }
+
+    return TEL_OK;
 }
 
 bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {

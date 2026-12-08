@@ -26,7 +26,7 @@ int device_sd_create(const char* filename, device_session_dumper_handle_t* handl
 
     *handle = self;
 
-    LOGI("Attached to the dump '%s'", filename);
+    LOGI("Created the dump '%s'", filename);
     return 0;
 
 free:

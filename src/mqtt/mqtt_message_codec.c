@@ -31,7 +31,7 @@ error_t mqtt_mc_deserialize_measurement(const char* src, const uint32_t len, dev
     const cJSON* timestamp = cJSON_GetObjectItemCaseSensitive(json, "timestamp");
 
     // Validate the fields
-    CHECK_GOTO(cJSON_IsString(device_id) || !device_id->valuestring, free, "The 'device_id' field is invalid");
+    CHECK_GOTO(cJSON_IsString(device_id) && device_id->valuestring, free, "The 'device_id' field is invalid");
     CHECK_GOTO(cJSON_IsNumber(temperature), free, "The 'temperature' field is invalid");
     CHECK_GOTO(cJSON_IsNumber(humidity), free, "The 'humidity' field is invalid");
     CHECK_GOTO(cJSON_IsNumber(battery), free, "The 'battery' field is invalid");
