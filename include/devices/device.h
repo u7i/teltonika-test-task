@@ -19,7 +19,7 @@ typedef struct {
     pct_f_t humidity;
     pct_f_t battery;
     sec_i32_t timestamp;
-} device_measurement_t;
+} device_telemetry_t;
 
 typedef enum {
     DEVICE_ALERT_LOW_BATTERY = 0,

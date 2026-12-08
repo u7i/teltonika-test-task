@@ -35,25 +35,25 @@ void device_am_destroy(device_alert_monitor_handle_t* self) {
     *self = nullptr;
 }
 
-error_t device_am_add_measurement(device_alert_monitor_handle_t self, const device_measurement_t* measurement) {
-    CHECK(measurement, TEL_INVAL, "The given measurement is null");
-    CHECK(measurement->device_id, TEL_INVAL, "The given measurement device id is null");
+error_t device_am_add_telemetry(device_alert_monitor_handle_t self, const device_telemetry_t* telemetry) {
+    CHECK(telemetry, TEL_INVAL, "The given telemetry is null");
+    CHECK(telemetry->device_id, TEL_INVAL, "The given telemetry device id is null");
 
     // For such a toy scenario the complex alert storage is an overkill. But in the real system the
     // alert handling logic is expected to be much more complex.
-    const bool low_battery = measurement->battery < self->cfg.min_battery;
-    const bool too_wet = measurement->humidity > self->cfg.max_humidity;
-    const bool too_hot = measurement->temperature > self->cfg.max_temperature;
+    const bool low_battery = telemetry->battery < self->cfg.min_battery;
+    const bool too_wet = telemetry->humidity > self->cfg.max_humidity;
+    const bool too_hot = telemetry->temperature > self->cfg.max_temperature;
 
-    if (low_battery && p_add_alert(self, measurement->device_id, DEVICE_ALERT_LOW_BATTERY, measurement->battery)) {
+    if (low_battery && p_add_alert(self, telemetry->device_id, DEVICE_ALERT_LOW_BATTERY, telemetry->battery)) {
         LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_LOW_BATTERY))
     }
 
-    if (too_wet && p_add_alert(self, measurement->device_id, DEVICE_ALERT_HIGH_HUMIDITY, measurement->humidity)) {
+    if (too_wet && p_add_alert(self, telemetry->device_id, DEVICE_ALERT_HIGH_HUMIDITY, telemetry->humidity)) {
         LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_HIGH_HUMIDITY))
     }
 
-    if (too_hot && p_add_alert(self, measurement->device_id, DEVICE_ALERT_HIGH_TEMPERATURE, measurement->temperature)) {
+    if (too_hot && p_add_alert(self, telemetry->device_id, DEVICE_ALERT_HIGH_TEMPERATURE, telemetry->temperature)) {
         LOGW("Failed to add the '%s' alert", device_alert_type_to_str(DEVICE_ALERT_HIGH_TEMPERATURE))
     }
 

@@ -39,13 +39,13 @@ error_t mqtt_dc_create(const mqtt_device_client_config_t* cfg, bool init_lib, mq
 
     // Allocate resources needed for the queues
     CHECK_GOTO_FULL(
-        !pthread_mutex_init(&self->measurements_mtx, nullptr),
-        free_handle, TEL_NOMEM, "Failed to allocate measurements mutex for client '%s'", cfg->id
+        !pthread_mutex_init(&self->telemetry_mtx, nullptr),
+        free_handle, TEL_NOMEM, "Failed to allocate telemetry mutex for client '%s'", cfg->id
     );
 
     CHECK_GOTO_FULL(
         !pthread_mutex_init(&self->alerts_mtx, nullptr),
-        free_measurements_mtx, TEL_NOMEM, "Failed to allocate alerts mutex for client '%s'", cfg->id
+        free_telemetry_mtx, TEL_NOMEM, "Failed to allocate alerts mutex for client '%s'", cfg->id
     );
 
     // Build the mosquitto client
@@ -63,8 +63,8 @@ error_t mqtt_dc_create(const mqtt_device_client_config_t* cfg, bool init_lib, mq
 free_alerts_mtx:
     pthread_mutex_destroy(&self->alerts_mtx);
 
-free_measurements_mtx:
-    pthread_mutex_destroy(&self->measurements_mtx);
+free_telemetry_mtx:
+    pthread_mutex_destroy(&self->telemetry_mtx);
 
 free_handle:
     free(self->cfg.id);
@@ -88,7 +88,7 @@ void mqtt_dc_destroy(mqtt_device_client_handle_t* self, bool free_lib) {
         pthread_join((*self)->worker, nullptr);
     }
 
-    for (device_measurement_t m = {0}; mqtt_dc_poll_measurement(*self, &m); ) {
+    for (device_telemetry_t m = {0}; mqtt_dc_poll_telemetry(*self, &m); ) {
         free(m.device_id);
     }
 
@@ -97,7 +97,7 @@ void mqtt_dc_destroy(mqtt_device_client_handle_t* self, bool free_lib) {
     }
 
     pthread_mutex_destroy(&(*self)->alerts_mtx);
-    pthread_mutex_destroy(&(*self)->measurements_mtx);
+    pthread_mutex_destroy(&(*self)->telemetry_mtx);
 
     free((*self)->cfg.id);
     free((*self)->broker.host);
@@ -182,24 +182,24 @@ free_record:
     return TEL_NOMEM;
 }
 
-bool mqtt_dc_poll_measurement(mqtt_device_client_handle_t self, device_measurement_t* measurement) {
-    CHECKW(measurement, false, "The given measurement is null");
-    struct p_measurement_record_t* root = nullptr;
+bool mqtt_dc_poll_telemetry(mqtt_device_client_handle_t self, device_telemetry_t* telemetry) {
+    CHECKW(telemetry, false, "The given telemetry is null");
+    struct p_telemetry_record_t* root = nullptr;
 
-    pthread_mutex_lock(&self->measurements_mtx);
+    pthread_mutex_lock(&self->telemetry_mtx);
     {
-        if (self->measurements) {
-            root = self->measurements;
-            self->measurements = self->measurements->next;
+        if (self->telemetry) {
+            root = self->telemetry;
+            self->telemetry = self->telemetry->next;
         }
     }
-    pthread_mutex_unlock(&self->measurements_mtx);
+    pthread_mutex_unlock(&self->telemetry_mtx);
 
     if (!root) {
         return false;
     }
 
-    *measurement = root->value;
+    *telemetry = root->value;
     free(root);
     return true;
 }
@@ -235,8 +235,8 @@ static void* p_worker(void* arg) {
 
         if (mqtt_dc_state(self) == MQTT_DC_AWAITING_RESUBSCRIPTION && now_utc_ms() > self->next_subscription_at) {
             p_set_state(self, MQTT_DC_SUBSCRIBING);
-            LOGI("Resubscribing the client '%s' to measurements (cooled down)", self->cfg.id);
-            p_subscribe_to_measurements(self);
+            LOGI("Resubscribing the client '%s' to telemetry (cooled down)", self->cfg.id);
+            p_subscribe_to_telemetry(self);
         }
 
         // "New alert" action
@@ -275,9 +275,9 @@ static void p_on_connected(struct mosquitto*, void* arg, int rc) {
     CHECKW_GOTO(!rc, fail, "Failed to connect the client '%s' to the broker due to '%s'", self->cfg.id, mosquitto_connack_string(rc));
 
     p_set_state(self, MQTT_DC_SUBSCRIBING);
-    LOGI("Subscribing the client '%s' to the measurements", self->cfg.id);
+    LOGI("Subscribing the client '%s' to the telemetry", self->cfg.id);
 
-    p_subscribe_to_measurements(self);
+    p_subscribe_to_telemetry(self);
     return;
 
 fail:
@@ -290,11 +290,11 @@ static void p_on_connection_failed(mqtt_device_client_handle_t self) {
 }
 
 
-static void p_subscribe_to_measurements(mqtt_device_client_handle_t self) {
+static void p_subscribe_to_telemetry(mqtt_device_client_handle_t self) {
     assert(mqtt_dc_state(self) == MQTT_DC_SUBSCRIBING);
 
     CHECKW_GOTO(
-        !mosquitto_subscribe(self->mosq, &self->subscription_mid, p_mqtt_measurements_topic, 1),
+        !mosquitto_subscribe(self->mosq, &self->subscription_mid, p_mqtt_telemetry_topic, 1),
         fail, "Failed to init the client '%s' subscription", self->cfg.id
     );
 
@@ -319,7 +319,7 @@ static void p_on_subscribed(struct mosquitto*, void* arg, int mid, int qos_count
         LOGW("The broker rejected the QoS level 1 for the client '%s'", self->cfg.id);
     }
 
-    LOGI("The client '%s' is ready to accept measurements", self->cfg.id);
+    LOGI("The client '%s' is ready to accept telemetry", self->cfg.id);
     p_set_state(self, MQTT_DC_RUNNING);
     return;
 
@@ -417,32 +417,32 @@ static void p_on_message_arrived(struct mosquitto*, void* arg, const struct mosq
     CHECK_VOID(mqtt_dc_state(self) != MQTT_DC_IDLING, "Discarding a message for idling client '%s'", self->cfg.id);
 
     char* topic_dev_id = nullptr;
-    device_measurement_t measurement = {0};
+    device_telemetry_t telemetry = {0};
 
     CHECK_VOID(
-        sscanf(msg->topic, p_mqtt_measurements_topic_tpl, &topic_dev_id) >= 0,
+        sscanf(msg->topic, p_mqtt_telemetry_topic_tpl, &topic_dev_id) >= 0,
         "Failed to parse the topic id '%s' for client '%s'", msg->topic, self->cfg.id
     );
 
     CHECK_GOTO(
-        !mqtt_mc_deserialize_measurement(msg->payload, msg->payloadlen, &measurement),
+        !mqtt_mc_deserialize_telemetry(msg->payload, msg->payloadlen, &telemetry),
         free_topic_id, "Failed to deserialize message for client '%s' from device '%s'", self->cfg.id, topic_dev_id
     );
 
     CHECK_GOTO(
-        topic_dev_id && strcmp(topic_dev_id, measurement.device_id) == 0,
-        free_all, "Mismatch between the topic id and measurement device id '%s' for client '%s'", measurement.device_id, self->cfg.id
+        topic_dev_id && strcmp(topic_dev_id, telemetry.device_id) == 0,
+        free_all, "Mismatch between the topic id and telemetry device id '%s' for client '%s'", telemetry.device_id, self->cfg.id
     );
 
     // The message does not have field which can be used as a stable ID, so if the broker sends several message they
     // all will be recorded.
     CHECK_GOTO(
-        !p_push_measurement(self, &measurement),
-        free_all, "Failed to store the measurement from the device '%s' for client '%s'", measurement.device_id, self->cfg.id
+        !p_push_telemetry(self, &telemetry),
+        free_all, "Failed to store the telemetry from the device '%s' for client '%s'", telemetry.device_id, self->cfg.id
     );
 
 free_all:
-    free(measurement.device_id);
+    free(telemetry.device_id);
 
 free_topic_id:
     free(topic_dev_id);
@@ -475,30 +475,30 @@ static bool p_poll_alert(mqtt_device_client_handle_t self, device_alert_t* alert
     return true;
 }
 
-static error_t p_push_measurement(mqtt_device_client_handle_t self, const device_measurement_t* measurement) {
-    CHECK(measurement, TEL_INVAL, "The given measurement is invalid");
+static error_t p_push_telemetry(mqtt_device_client_handle_t self, const device_telemetry_t* telemetry) {
+    CHECK(telemetry, TEL_INVAL, "The given telemetry is null");
 
-    struct p_measurement_record_t* root = calloc(1, sizeof(struct p_measurement_record_t));
-    CHECK(root, TEL_NOMEM, "Failed to allocate the memory for the new measurement");
+    struct p_telemetry_record_t* root = calloc(1, sizeof(struct p_telemetry_record_t));
+    CHECK(root, TEL_NOMEM, "Failed to allocate the memory for the new telemetry");
 
-    char* device_id_copy = strdup(measurement->device_id);
-    CHECK_GOTO(device_id_copy, free_record, "Failed to copy the measurement device id");
+    char* device_id_copy = strdup(telemetry->device_id);
+    CHECK_GOTO(device_id_copy, free_record, "Failed to copy the telemetry device id");
 
-    // Take ownership of the measurement
-    root->value = (device_measurement_t){
+    // Take ownership of the telemetry
+    root->value = (device_telemetry_t){
         .device_id = device_id_copy,
-        .battery = measurement->battery,
-        .humidity = measurement->humidity,
-        .temperature = measurement->temperature,
-        .timestamp = measurement->timestamp
+        .battery = telemetry->battery,
+        .humidity = telemetry->humidity,
+        .temperature = telemetry->temperature,
+        .timestamp = telemetry->timestamp
     };
 
-    pthread_mutex_lock(&self->measurements_mtx);
+    pthread_mutex_lock(&self->telemetry_mtx);
     {
-        root->next = self->measurements;
-        self->measurements = root;
+        root->next = self->telemetry;
+        self->telemetry = root;
     }
-    pthread_mutex_unlock(&self->measurements_mtx);
+    pthread_mutex_unlock(&self->telemetry_mtx);
 
     return TEL_OK;
 

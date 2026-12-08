@@ -9,9 +9,9 @@
 
 const char* LOG_TAG = "mqtt-device-client";
 
-const char* p_mqtt_measurements_topic = "iot/devices/+/telemetry";
+const char* p_mqtt_telemetry_topic = "iot/devices/+/telemetry";
 
-const char* p_mqtt_measurements_topic_tpl = "iot/devices/%m[^/]/telemetry";
+const char* p_mqtt_telemetry_topic_tpl = "iot/devices/%m[^/]/telemetry";
 const char* p_mqtt_alerts_topic_tpl = "iot/devices/%s/alert";
 
 struct mqtt_device_client_t {
@@ -37,10 +37,10 @@ struct mqtt_device_client_t {
     ms_i64_t next_connection_at;
     ms_i64_t next_subscription_at;
 
-    struct p_measurement_record_t* measurements;
+    struct p_telemetry_record_t* telemetry;
     struct p_alert_record_t* alerts;
 
-    pthread_mutex_t measurements_mtx;
+    pthread_mutex_t telemetry_mtx;
     pthread_mutex_t alerts_mtx;
 
     pthread_t worker;
@@ -53,9 +53,9 @@ struct p_alert_record_t {
     struct p_alert_record_t* next;
 };
 
-struct p_measurement_record_t {
-    device_measurement_t value;
-    struct p_measurement_record_t* next;
+struct p_telemetry_record_t {
+    device_telemetry_t value;
+    struct p_telemetry_record_t* next;
 };
 
 static void* p_worker(void* arg);
@@ -64,7 +64,7 @@ static void p_connect_to_broker(mqtt_device_client_handle_t self);
 static void p_on_connected(struct mosquitto* mosq, void* arg, int rc);
 static void p_on_connection_failed(mqtt_device_client_handle_t self);
 
-static void p_subscribe_to_measurements(mqtt_device_client_handle_t self);
+static void p_subscribe_to_telemetry(mqtt_device_client_handle_t self);
 static void p_on_subscribed(struct mosquitto* mosq, void* arg, int mid, int qos_count, const int* granted_qos);
 static void p_on_subscription_failed(mqtt_device_client_handle_t self);
 
@@ -78,4 +78,4 @@ static void p_on_message_arrived(struct mosquitto* mosq, void* arg, const struct
 
 static void p_set_state(mqtt_device_client_handle_t self, mqtt_device_client_state_t state);
 static bool p_poll_alert(mqtt_device_client_handle_t self, device_alert_t* alert);
-static error_t p_push_measurement(mqtt_device_client_handle_t self, const device_measurement_t* measurement);
+static error_t p_push_telemetry(mqtt_device_client_handle_t self, const device_telemetry_t* telemetry);

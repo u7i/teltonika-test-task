@@ -47,15 +47,15 @@ void device_sd_destroy(device_session_dumper_handle_t* self) {
     *self = nullptr;
 }
 
-int device_sd_add_measurement(device_session_dumper_handle_t self, const device_measurement_t* measurement) {
-    CHECK(measurement, EINVAL, "The given measurement is null");
+int device_sd_add_telemetry(device_session_dumper_handle_t self, const device_telemetry_t* telemetry) {
+    CHECK(telemetry, EINVAL, "The given telemetry is null");
 
     CHECK(
         !p_dump_string(self,
-            "measurement: timestamp = %d, device_id = '%s', temperature = %.02f, humidity = %.02f, battery = %.02f\n",
-            measurement->timestamp, measurement->device_id, measurement->temperature, measurement->humidity, measurement->battery
+            "telemetry: timestamp = %d, device_id = '%s', temperature = %.02f, humidity = %.02f, battery = %.02f\n",
+            telemetry->timestamp, telemetry->device_id, telemetry->temperature, telemetry->humidity, telemetry->battery
         ),
-        EIO, "Failed to dump the measurement to the file '%s'", self->filename
+        EIO, "Failed to dump the telemetry to the file '%s'", self->filename
     );
 
     return 0;

@@ -17,8 +17,8 @@ int device_sd_create(const char* filename, device_session_dumper_handle_t* handl
 /** Destroys the sink. */
 void device_sd_destroy(device_session_dumper_handle_t* self);
 
-/** Dumps the measurement to the file. */
-int device_sd_add_measurement(device_session_dumper_handle_t self, const device_measurement_t* measurement);
+/** Dumps the telemetry to the file. */
+int device_sd_add_telemetry(device_session_dumper_handle_t self, const device_telemetry_t* telemetry);
 
 /** Dumps the alert to the file. */
 int device_sd_add_alert(device_session_dumper_handle_t self, const device_alert_t* alert);

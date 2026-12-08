@@ -6,8 +6,8 @@
 
 #include <stdint.h>
 
-/** Parses the device measurement from the JSON string received from the MQTT topic. */
-error_t mqtt_mc_deserialize_measurement(const char* src, uint32_t len, device_measurement_t* measurement);
+/** Parses the device telemetry from the JSON string received from the MQTT topic. */
+error_t mqtt_mc_deserialize_telemetry(const char* src, uint32_t len, device_telemetry_t* telemetry);
 
 /** Serializes the alert into the JSON string that can published to the MQTT topic. */
 error_t mqtt_mc_serialize_alert(const device_alert_t* alert, char** out, uint32_t* len);

@@ -104,7 +104,7 @@ static error_t populate_config(struct config_t* dst, char opt) {
 }
 
 static void print_usage(const bool use_stdout, const char* prog) {
-    const char* tpl = "Usage: %s [-H host] [-p port] [-d file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]\n";
+    const char* tpl = "Usage: %s [-H host] [-p port] [-d file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]";
 
     if (use_stdout) {
         LOGI(tpl, prog);
@@ -145,12 +145,12 @@ int main(int argc, char* argv[]) {
     for (int opt; (opt = getopt_long(argc, argv, "H:p:d:b:t:u:h", opts, nullptr)) != -1; ) {
         if (opt == 'h') {
             print_usage(true, argv[0]);
-            continue;
+            goto success_free_host;
         }
 
         if (opt == '?') {
             print_usage(false, argv[0]);
-            goto fail;
+            goto fail_free_host;
         }
 
         switch (populate_config(&config, (char)opt)) {
@@ -159,11 +159,11 @@ int main(int argc, char* argv[]) {
 
             case TEL_INVAL:
                 print_usage(false, argv[0]);
-                goto fail;
+                goto fail_free_host;
 
             default:
                 LOGE("Failed to parse the option '%s'", opt);
-                goto fail;
+                goto fail_free_host;
         }
     }
 
@@ -195,36 +195,36 @@ int main(int argc, char* argv[]) {
 
     CHECK_GOTO(
         !config.session_dump_file || !device_sd_create(config.session_dump_file, &dumper),
-        fail, "Failed to create the device session dumper"
+        fail_free_host, "Failed to create the device session dumper"
     );
 
-    CHECK_GOTO(!device_am_create(&am_cfg, &monitor), fail, "Failed to create the device alert monitor");
-    CHECK_GOTO(!device_storage_create(&devices), fail, "Failed to create the device storage");
-    CHECK_GOTO(!mqtt_dc_create(&client_cfg, true, &client), fail, "Failed to create the client");
-    CHECK_GOTO(!mqtt_dc_start(client, &broker), fail, "Failed to start the client");
+    CHECK_GOTO(!device_am_create(&am_cfg, &monitor), fail_free_all, "Failed to create the device alert monitor");
+    CHECK_GOTO(!device_storage_create(&devices), fail_free_all, "Failed to create the device storage");
+    CHECK_GOTO(!mqtt_dc_create(&client_cfg, true, &client), fail_free_all, "Failed to create the client");
+    CHECK_GOTO(!mqtt_dc_start(client, &broker), fail_free_all, "Failed to start the client");
 
     sec_i32_t next_device_stats_printing_at = now_utc_ms() + 1000*config.device_stats_printing_interval;
 
     while (!atomic_bool_load(&should_exit)) {
         // LOGI("Client state = %u", mqtt_dc_state(client));
 
-        for (device_measurement_t measurement = {0}; mqtt_dc_poll_measurement(client, &measurement); free(measurement.device_id)) {
+        for (device_telemetry_t telemetry = {0}; mqtt_dc_poll_telemetry(client, &telemetry); free(telemetry.device_id)) {
             LOGI(
                 "Received telemetry from the device '%s': humidity = %.2f (%); temperature = %.2f (deg); battery = %.2f (%)",
-                measurement.device_id, measurement.humidity, measurement.temperature, measurement.battery
+                telemetry.device_id, telemetry.humidity, telemetry.temperature, telemetry.battery
             )
 
-            if (device_storage_add_measurement(devices, &measurement)) {
-                LOGW("Failed to register device '%s' measurement", measurement.device_id);
+            if (device_storage_add_telemetry(devices, &telemetry)) {
+                LOGW("Failed to register device '%s' telemetry", telemetry.device_id);
             }
 
-            if (dumper && device_sd_add_measurement(dumper, &measurement)) {
-                LOGW("Failed to dump the device '%s' measurement", measurement.device_id);
+            if (dumper && device_sd_add_telemetry(dumper, &telemetry)) {
+                LOGW("Failed to dump the device '%s' telemetry", telemetry.device_id);
             }
 
             // Detect alerts
-            if (device_am_add_measurement(monitor, &measurement)) {
-                LOGW("Failed to detect alerts from the device '%s' measurement", measurement.device_id);
+            if (device_am_add_telemetry(monitor, &telemetry)) {
+                LOGW("Failed to detect alerts from the device '%s' telemetry", telemetry.device_id);
             }
 
             for (device_alert_t alert = {0}; device_am_poll_alert(monitor, &alert); free(alert.device_id)) {
@@ -259,24 +259,24 @@ int main(int argc, char* argv[]) {
 
     mqtt_dc_stop(client);
 
-    free(config.host);
-    free(config.session_dump_file);
-
     device_am_destroy(&monitor);
     device_storage_destroy(&devices);
     device_sd_destroy(&dumper);
     mqtt_dc_destroy(&client, true);
 
+success_free_host:
+    free(config.host);
+    free(config.session_dump_file);
     return EXIT_SUCCESS;
 
-fail:
-    free(config.host);
-    free(config.session_dump_file);
-
+fail_free_all:
     device_am_destroy(&monitor);
     device_storage_destroy(&devices);
     device_sd_destroy(&dumper);
     mqtt_dc_destroy(&client, true);
 
+fail_free_host:
+    free(config.host);
+    free(config.session_dump_file);
     return EXIT_FAILURE;
 }

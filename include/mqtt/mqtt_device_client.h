@@ -51,8 +51,8 @@ error_t mqtt_dc_stop(mqtt_device_client_handle_t self);
 /** Schedules an alert for publishing. */
 error_t mqtt_dc_publish_alert(mqtt_device_client_handle_t self, const device_alert_t* alert);
 
-/** Polls a previously received measurement. Transfer ownership to the calling side. */
-bool mqtt_dc_poll_measurement(mqtt_device_client_handle_t self, device_measurement_t* measurement);
+/** Polls a previously received telemetry. Transfers ownership to the calling side. */
+bool mqtt_dc_poll_telemetry(mqtt_device_client_handle_t self, device_telemetry_t* telemetry);
 
 /** Returns the current state of the client. */
 mqtt_device_client_state_t mqtt_dc_state(mqtt_device_client_handle_t self);

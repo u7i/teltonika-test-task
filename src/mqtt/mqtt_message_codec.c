@@ -12,14 +12,14 @@
 
 #define LOG_TAG "mqtt-message-codec"
 
-error_t mqtt_mc_deserialize_measurement(const char* src, const uint32_t len, device_measurement_t* measurement) {
-    CHECK(measurement, EINVAL, "The output measurement is null");
+error_t mqtt_mc_deserialize_telemetry(const char* src, const uint32_t len, device_telemetry_t* telemetry) {
+    CHECK(telemetry, EINVAL, "The output telemetry is null");
 
     cJSON* json = cJSON_ParseWithLength(src, len);
 
     if (!json) {
         const char* err = cJSON_GetErrorPtr();
-        LOGE("Failed to parse measurement due to '%s'", err ? err : "no error provided");
+        LOGE("Failed to parse telemetry due to '%s'", err ? err : "no error provided");
         return TEL_INVAL;
     }
 
@@ -45,7 +45,7 @@ error_t mqtt_mc_deserialize_measurement(const char* src, const uint32_t len, dev
     char* device_id_copy = strdup(device_id->valuestring);
     CHECK_GOTO(device_id_copy, free, "Failed to copy the 'device_id' field value");
 
-    *measurement = (device_measurement_t){
+    *telemetry = (device_telemetry_t){
         .device_id = device_id_copy,
         .temperature = (float)temperature->valuedouble,
         .humidity = (float)humidity->valuedouble,

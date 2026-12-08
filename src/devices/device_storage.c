@@ -31,38 +31,38 @@ void device_storage_destroy(device_storage_handle_t* self) {
     *self = nullptr;
 }
 
-error_t device_storage_add_measurement(device_storage_handle_t self, const device_measurement_t* measurement) {
-    CHECK(measurement, TEL_INVAL, "The given measurement is null");
-    CHECK(measurement->device_id, TEL_INVAL, "The given measurement device-id is null");
+error_t device_storage_add_telemetry(device_storage_handle_t self, const device_telemetry_t* telemetry) {
+    CHECK(telemetry, TEL_INVAL, "The given telemetry is null");
+    CHECK(telemetry->device_id, TEL_INVAL, "The given telemetry device-id is null");
 
     for (uint32_t i = 0; i < self->size; i++) {
-        if (strcmp(measurement->device_id, self->devices[i].id) != 0) {
+        if (strcmp(telemetry->device_id, self->devices[i].id) != 0) {
             continue;
         }
 
-        if (measurement->timestamp > self->devices[i].last_message_at) {
-            self->devices[i].temperature = measurement->temperature;
-            self->devices[i].humidity = measurement->humidity;
-            self->devices[i].battery = measurement->battery;
-            self->devices[i].last_message_at = measurement->timestamp;
+        if (telemetry->timestamp > self->devices[i].last_message_at) {
+            self->devices[i].temperature = telemetry->temperature;
+            self->devices[i].humidity = telemetry->humidity;
+            self->devices[i].battery = telemetry->battery;
+            self->devices[i].last_message_at = telemetry->timestamp;
         }
 
         return TEL_OK;
     }
 
-    char* device_id_copy = strdup(measurement->device_id);
-    CHECK(device_id_copy, TEL_NOMEM, "Failed to duplicate device '%s' id", measurement->device_id);
+    char* device_id_copy = strdup(telemetry->device_id);
+    CHECK(device_id_copy, TEL_NOMEM, "Failed to duplicate device '%s' id", telemetry->device_id);
 
     device_t* new_devices = realloc(self->devices, (self->size + 1) * sizeof(device_t));
-    CHECK_GOTO(new_devices, free_device_id, "Failed to allocate the space for the device '%s'", measurement->device_id);
+    CHECK_GOTO(new_devices, free_device_id, "Failed to allocate the space for the device '%s'", telemetry->device_id);
 
     self->devices = new_devices;
     self->devices[self->size++] = (device_t){
         .id = device_id_copy,
-        .temperature = measurement->temperature,
-        .humidity = measurement->humidity,
-        .battery = measurement->battery,
-        .last_message_at = measurement->timestamp,
+        .temperature = telemetry->temperature,
+        .humidity = telemetry->humidity,
+        .battery = telemetry->battery,
+        .last_message_at = telemetry->timestamp,
     };
 
     return TEL_OK;
