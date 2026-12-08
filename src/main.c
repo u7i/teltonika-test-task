@@ -26,6 +26,7 @@ struct config_t {
 
     char* session_dump_file;
     sec_i32_t device_stats_printing_interval;
+    sec_i32_t device_stalling_threshold;
 
     pct_f_t min_battery;
     pct_f_t max_humidity;
@@ -60,7 +61,7 @@ static error_t populate_config(struct config_t* dst, char opt) {
         dst->host = host;
     }
 
-    if (opt == 'p') {
+    if (opt == 'P') {
         char *end;
         const long val = strtol(optarg, &end, 10);
 
@@ -68,7 +69,7 @@ static error_t populate_config(struct config_t* dst, char opt) {
         dst->port = (int)val;
     }
 
-    if (opt == 'd') {
+    if (opt == 'o') {
         char* dump_filename = strdup(optarg);
         CHECK(dump_filename, TEL_NOMEM, "Failed to copy the session dump filename");
 
@@ -104,7 +105,7 @@ static error_t populate_config(struct config_t* dst, char opt) {
 }
 
 static void print_usage(const bool use_stdout, const char* prog) {
-    const char* tpl = "Usage: %s [-H host] [-p port] [-d file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]";
+    const char* tpl = "Usage: %s [-H host] [-P port] [-o file] [-b min-bat] [-t max-temp] [-u max-hum] [-h]";
 
     if (use_stdout) {
         LOGI(tpl, prog);
@@ -124,6 +125,7 @@ int main(int argc, char* argv[]) {
         .port = 1883,
         .session_dump_file = nullptr,
         .device_stats_printing_interval = 60,
+        .device_stalling_threshold = 120,
         .min_battery = 20.f,
         .max_temperature = 30.f,
         .max_humidity = 80.f
@@ -133,8 +135,8 @@ int main(int argc, char* argv[]) {
 
     static const struct option opts[] = {
         {.name = "host", .has_arg = required_argument, .flag = nullptr, .val = 'H'},
-        {.name = "port", .has_arg = required_argument, .flag = nullptr, .val = 'p'},
-        {.name = "session-dump-file", .has_arg = required_argument, .flag = nullptr, .val = 'd'},
+        {.name = "port", .has_arg = required_argument, .flag = nullptr, .val = 'P'},
+        {.name = "session-dump-file", .has_arg = required_argument, .flag = nullptr, .val = 'o'},
         {.name = "min-battery", .has_arg = required_argument, .flag = nullptr, .val = 'b'},
         {.name = "max-temperature", .has_arg = required_argument, .flag = nullptr, .val = 't'},
         {.name = "max-humidity", .has_arg = required_argument, .flag = nullptr, .val = 'u'},
@@ -142,7 +144,7 @@ int main(int argc, char* argv[]) {
         {}
     };
 
-    for (int opt; (opt = getopt_long(argc, argv, "H:p:d:b:t:u:h", opts, nullptr)) != -1; ) {
+    for (int opt; (opt = getopt_long(argc, argv, "H:P:o:b:t:u:h", opts, nullptr)) != -1; ) {
         if (opt == 'h') {
             print_usage(true, argv[0]);
             goto success_free_host;
@@ -243,11 +245,13 @@ int main(int argc, char* argv[]) {
         if (now_utc_ms() >= next_device_stats_printing_at) {
             for (uint32_t i = 0; i < device_storage_size(devices); ++i) {
                 const device_t* dev = device_storage_at(devices, i);
+
                 const sec_i32_t since_last_update = now_utc_ms() / 1000 - dev->last_message_at;
+                const char* device_type = since_last_update > config.device_stalling_threshold ? "stalled" : "active";
 
                 LOGI(
-                    "Known device '%s'. Reported humidity %.02f(%), temperature %.02f(deg), battery %.02f(%) (%i seconds ago)",
-                    dev->id, dev->humidity, dev->temperature, dev->battery, since_last_update
+                    "Tracking %s device '%s'. Reported humidity %.02f(%), temperature %.02f(deg), battery %.02f(%) (%i seconds ago)",
+                    device_type, dev->id, dev->humidity, dev->temperature, dev->battery, since_last_update
                 );
             }
 

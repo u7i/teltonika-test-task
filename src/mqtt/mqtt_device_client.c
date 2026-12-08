@@ -319,7 +319,7 @@ static void p_on_subscribed(struct mosquitto*, void* arg, int mid, int qos_count
         LOGW("The broker rejected the QoS level 1 for the client '%s'", self->cfg.id);
     }
 
-    LOGI("The client '%s' is ready to accept telemetry", self->cfg.id);
+    LOGI("The client '%s' is ready to accept telemetry", self->cfg.id); // note, that stall messages may arrive before on_subscribed callback
     p_set_state(self, MQTT_DC_RUNNING);
     return;
 
