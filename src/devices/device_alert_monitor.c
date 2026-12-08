@@ -90,7 +90,7 @@ free:
 }
 
 bool device_am_poll_alert(device_alert_monitor_handle_t self, device_alert_t* alert) {
-    CHECK_WARN(alert, false, "The given alert is null");
+    CHECKW(alert, false, "The given alert is null");
 
     if (!self->alerts) {
         return false;

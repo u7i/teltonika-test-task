@@ -12,6 +12,7 @@
 
 int device_sd_create(const char* filename, device_session_dumper_handle_t* handle) {
     CHECK(handle, EINVAL, "The output handle is null");
+    CHECK(filename, EINVAL, "The given filename is null");
 
     device_session_dumper_handle_t self = calloc(1, sizeof(struct device_session_dumper_t));
     CHECK(self, ENOMEM, "Failed to allocate the handle for dump '%s'", filename);

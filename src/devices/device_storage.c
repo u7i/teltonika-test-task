@@ -33,6 +33,7 @@ void device_storage_destroy(device_storage_handle_t* self) {
 
 error_t device_storage_add_measurement(device_storage_handle_t self, const device_measurement_t* measurement) {
     CHECK(measurement, TEL_INVAL, "The given measurement is null");
+    CHECK(measurement->device_id, TEL_INVAL, "The given measurement device-id is null");
 
     for (uint32_t i = 0; i < self->size; i++) {
         if (strcmp(measurement->device_id, self->devices[i].id) != 0) {
