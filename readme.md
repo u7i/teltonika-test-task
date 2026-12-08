@@ -252,5 +252,6 @@ I 2026-12-08 22:01:47.542 [mqtt-device-client] Stopped the client 'app'
 ```
 
 ### Limitations
-The main limitation of the application is its speed due to limitations of the polling-based architecture. 
-Additionally, it would be great to invest more time into validating the MQTT client state machine for all corner cases.
+The main limitation of the application is its speed due to limitations of the polling-based architecture. Another important 
+limitation is the impossibility to run 2 instances of the application simultaneously due to the shared client id. Additionally, 
+it would be great to invest more time into validating the MQTT client state machine for all corner cases.
