@@ -73,7 +73,7 @@ pip install paho-mqtt
 
 ##### Service Installation (Optional)
 ```bash
-sudo cp ./teltonika_test_task /opt/teltonika_test_task_app
+sudo cp ./teltonika_test_task /opt/teltonika_test_task
 sudo cp teltonika_test_task.service /etc/systemd/system/
 sudo chmod 644 /etc/systemd/system/teltonika_test_task.service
 sudo systemctl daemon-reload
@@ -92,7 +92,7 @@ source .venv/bin/activate && python tests/mqtt_simulator.py
 
 If the broker is not running, start it with the following command:
 ```bash
-systemctl start mosquitto
+sudo systemctl start mosquitto
 ```
 
 After this, launch the application:

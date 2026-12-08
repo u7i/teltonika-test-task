@@ -49,7 +49,7 @@ add_executable(teltonika_test_task src/main.c)
 
 # target_compile_options(teltonika_test_task_src PRIVATE -Wall -Wextra -Werror)
 # target_compile_options(teltonika_test_task_tests PRIVATE -Wall -Wextra -Werror)
-# target_compile_options(teltonika_test_task_app PRIVATE -Wall -Wextra -Werror)
+# target_compile_options(teltonika_test_task PRIVATE -Wall -Wextra -Werror)
 
 find_package(PkgConfig REQUIRED)
 find_package(cJSON REQUIRED)
